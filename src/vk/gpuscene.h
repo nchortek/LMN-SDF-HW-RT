@@ -66,6 +66,14 @@ public:
     // before tracing if the scene contains SDFs.
     // gpuTimer records the GpuScope::SdfBlas and GpuScope::Tlas scopes.
     void recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer);
+    void recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer);
+
+    void setRebakeEveryFrame(bool enabled) {
+        m_rebakeEveryFrame = enabled;
+    }
+    bool getRebakeEveryFrame() {
+        return m_rebakeEveryFrame;
+    }
 
     // Records a global memory barrier. Everything before it in submission order (including
     // earlier frames' command buffers on this queue) is ordered against everything after it
@@ -95,6 +103,11 @@ private:
 
     // Pruning-output addresses the brick bake reads (CSG scenes only)
     vkutil::Buffer m_brickBakeParamsBuffer{};
+
+    SdfPruning* m_sdfPruning = nullptr;
+    SdfBaking* m_sdfBaking = nullptr;
+
+    bool m_rebakeEveryFrame = true;
 
     struct AccelStructure
     {

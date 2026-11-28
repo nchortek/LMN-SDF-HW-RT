@@ -72,6 +72,19 @@ void SdfPruning::recordMemoryBarrier(
 bool SdfPruning::runPruning(){
     VkCommandBuffer cmd = m_context->beginSingleTimeCommands();
     
+    recordPruning(cmd);
+
+    m_context->endSingleTimeCommands(cmd);
+
+    return true;
+} 
+
+void SdfPruning::recordPruning(VkCommandBuffer cmd) {
+    if (m_hasPendingPrim) {
+        vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, m_pendingPrimIdx * sizeof(Primitive), sizeof(Primitive), &m_pendingPrim);
+        m_hasPendingPrim = false;
+    }
+
     m_inputIdx = 0;
     m_outputIdx = 1;
 
@@ -85,36 +98,38 @@ bool SdfPruning::runPruning(){
     vkCmdFillBuffer(cmd, m_activeCount.bufferHandle, 0, numLevelSlots * sizeof(int32_t), 0);
     vkCmdFillBuffer(cmd, m_oldToNewCount.bufferHandle, 0, numLevelSlots * sizeof(int32_t), 0);
 
-    recordMemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT  | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    
+    recordMemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pruningPipeline);
 
     setStaticPushConstants();
 
     //4^3 -> 16^3 -> 64^3 -> 256^3
     bool firstLvl = true;
-    for(int lvl = 2; lvl <= finalGridLvl; lvl += 2){
+    for (int lvl = 2; lvl <= finalGridLvl; lvl += 2) {
         setLevelPushConstants(lvl, firstLvl);
         vkCmdPushConstants(cmd, m_pruningLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PruningPushConstants), &m_pushConstants);
-        
+
         //4x4x4 workgroup
-        uint32_t groups = (uint32_t)((m_pushConstants.grid_size + 3)/4);
+        uint32_t groups = (uint32_t)((m_pushConstants.grid_size + 3) / 4);
         vkCmdDispatch(cmd, groups, groups, groups);
-        
+
         //next level reads current level's output - everything in the src stage that did src access (transfer writes) must finish and be made visible before anything in the dst stage does dst access
         recordMemoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
         firstLvl = false;
-        
-        if(lvl!=finalGridLvl){ //store final 256^3 result in output slot
-            std::swap(m_inputIdx,m_outputIdx); 
+
+        if (lvl != finalGridLvl) { //store final 256^3 result in output slot
+            std::swap(m_inputIdx, m_outputIdx);
         }
     }
+}
 
-    m_context->endSingleTimeCommands(cmd);
-
-    return true;
-} 
+void SdfPruning::setAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
+    m_pendingPrimIdx = idx;
+    m_pendingPrim = prim;
+    m_hasPendingPrim = true; //recorded at the top of the next recordPruning
+}
 
 void SdfPruning::setStaticPushConstants(){
     //static push constants
