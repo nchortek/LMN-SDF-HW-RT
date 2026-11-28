@@ -635,6 +635,7 @@ bool Renderer::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t swapc
     m_gpuTimer.begin(commandBuffer, GpuScope::Frame);
 
     // Rebuild the SDF BLAS and TLAS before this frame's trace reads them
+    m_gpuScene->recordSdfBake(commandBuffer, m_gpuTimer);
     m_gpuScene->recordSdfBuilds(commandBuffer, m_gpuTimer);
 
     // Ensure that raygen does not read or write to the accumulation image

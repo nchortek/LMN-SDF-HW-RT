@@ -39,6 +39,9 @@ bool GpuScene::init(
     // Only create SDF buffers if we have CSG scene
     if (pruning != nullptr && baking != nullptr)
     {
+        m_sdfPruning = pruning;
+        m_sdfBaking = baking;
+
         // Create the empty buffers then bake!
         if (!createEmptySdfBuffers(*pruning) ||
             !baking->runBaking(m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer, sdfBrickCount))
@@ -701,7 +704,7 @@ void GpuScene::recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer
     {
         // For VK_GEOMETRY_TYPE_AABBS_KHR, a primitive is one AABB (one brick)
         VkAccelerationStructureBuildRangeInfoKHR sdfBuildRange{};
-        sdfBuildRange.primitiveCount = m_sdfBrickCount;
+        sdfBuildRange.primitiveCount = gpu::MAX_BRICKS;//sdfBrickCount;
 
         recordAccelStructureBuild(
             commandBuffer,
@@ -750,6 +753,45 @@ void GpuScene::recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer
         accelWrite,
         traceStage,
         accelRead);
+}
+
+//per-frame, overwrites the pruning, brick and AABB buffers, so it first has to wait for the last frame's readers
+void GpuScene::recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer) {
+    if (m_sdfPruning == nullptr || m_sdfBaking == nullptr) {
+        return;
+    }
+
+    if (!m_rebakeEveryFrame) {
+        return;
+    }
+
+    //if (!m_rebakeEveryFrame && !m_sdfPruning->hasPendingPrimitive()) {
+    //    return;
+    //}
+
+    //last frame's readers(rt shaders, overlay vertex sahder, BLAS build reading the aabbs), and last frame's prune/bake writes must finish before the overwrite
+    //A, source access: only previous writes neeed a memory flush, previous reads only need to have finished
+    recordMemoryBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+    //prune ends with its own compute -> compute barrier, so the bake can follow directly
+    m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
+    m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
+    
+    //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
+    //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
+    recordMemoryBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+        VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+
 }
 
 // Creates an acceleration structure on the device.
@@ -853,6 +895,8 @@ void GpuScene::recordAccelStructureBuild(
     vkCmdBuildAccelerationStructuresKHR(commandBuffer, 1, &buildInfo, &buildRanges);
 }
 
+//source stage: which aprt of the pipeline did the work, source access: which writes need to be flushed
+//destination stage: which part of the pipeline must wait: destination access: how it will read or write, so the flushed data is made visible to that kind of access
 void GpuScene::recordMemoryBarrier(
     VkCommandBuffer commandBuffer,
     VkPipelineStageFlags2 srcStage,
