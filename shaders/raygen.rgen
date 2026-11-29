@@ -46,6 +46,7 @@ const vec3 kDebugViewMissColor = vec3(0.1);
 const vec3 kLightDir = normalize(vec3(1.0, 1.0, 1.0));
 const float kAmbientLight = 0.4;
 const vec3 kSkyColor = vec3(0.5294, 0.8078, 0.9216);
+const vec3 kSunColor = vec3(3.0);
 
 #if BRICK_OVERLAY_DEPTH
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer OverlayDepthBuffer{
@@ -93,29 +94,34 @@ void main()
         return;
     }
 
-    const vec2 jitteredPixel = vec2(pixelCoord) + vec2(rng(), rng());
-    vec3 direction = primaryRayDirection(jitteredPixel);
-    vec3 origin = pc.camera.position;
+    // Sample each pixel N times and accumulate just that frame
+    vec3 sampleColor = vec3(0.0);
+    for (uint s=0; s < pc.samplesPerPixel; ++s) {
+        // Jitter within each pixel for "free" AA
+        const vec2 jitteredPixel = vec2(pixelCoord) + vec2(rng(), rng());
+        vec3 direction = primaryRayDirection(jitteredPixel);
+        vec3 origin = pc.camera.position;
 
-    if ((pc.flags & kFlagDepthOfField) != 0u)
-    {
-        vec3 focalPoint = origin + direction * (kFocalDistance / dot(direction, pc.camera.view));
-        vec2 diskSample = squareToDiskConcentric(vec2(rng(), rng())).xy;
-        vec3 pointOnLens = origin + (diskSample.x * kLensRadius * pc.camera.right) + (diskSample.y * kLensRadius * pc.camera.up);
-        direction = normalize(focalPoint - pointOnLens);
-        origin = pointOnLens;
+        // Handle DOF
+        if ((pc.flags & kFlagDepthOfField) != 0u)
+        {
+            vec3 focalPoint = origin + direction * (kFocalDistance / dot(direction, pc.camera.view));
+            vec2 diskSample = squareToDiskConcentric(vec2(rng(), rng())).xy;
+            vec3 pointOnLens = origin + (diskSample.x * kLensRadius * pc.camera.right) + (diskSample.y * kLensRadius * pc.camera.up);
+            direction = normalize(focalPoint - pointOnLens);
+            origin = pointOnLens;
+        }
+
+        // Sample radiance along this ray (naive, direct, or MIS)
+        //sampleColor += li_naive(Ray(origin, direction));
+        //sampleColor += li_direct(Ray(origin, direction));
+        sampleColor += li_mis(Ray(origin ,direction));
     }
 
-    //vec3 sampleColor = li_naive(Ray(origin, direction));
-    //vec3 sampleColor = li_direct(Ray(origin, direction));
-    vec3 sampleColor = li_mis(Ray(origin ,direction));
-
-    if (pc.renderedFrameCount > 0)
-    {
-        vec3 prevAvg = imageLoad(accumImage, pixelCoord).rgb;
-        sampleColor = mix(prevAvg, sampleColor, 1.0 / float(pc.renderedFrameCount + 1));
-    }
-
+    // Average N samples
+    sampleColor /= float(pc.samplesPerPixel);
+    
+    // Save accumulated image
     imageStore(accumImage, pixelCoord, vec4(sampleColor, 1.0));
 
     // Apply Reinhard and gamma correction to the display image.
@@ -499,6 +505,9 @@ vec3 li_mis(Ray ray)
         if (surface.isect.t == kMiss)
         {
             // Terminate the path on-miss
+            if ((pc.flags & kFlagSkyLight) != 0u) {
+                accumulated_light += kSkyColor * throughput;
+            }
             break;
         }
 
@@ -539,6 +548,34 @@ vec3 li_mis(Ray ray)
                     * le
                     * absDot(wiW_light, surface.isect.worldShadingNor)
                     / lightPdf;
+            }
+
+            // Handle sun directional light!
+            float cosTheta = dot(surface.isect.worldShadingNor, kLightDir);
+            if ((pc.flags & kFlagSkyLight) != 0u && cosTheta > 0) {
+                Ray shadowRay = spawnRay(surface.isect.worldPos, kLightDir);
+                payload.t = 0.0;
+
+                traceRayEXT(
+                    TLAS,
+                    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+                    kInstanceMaskAllBitsSet,
+                    0,
+                    0,
+                    0,
+                    shadowRay.origin,
+                    kTMin,
+                    shadowRay.direction,
+                    kTMax,
+                    0);
+
+                if (payload.t == kMiss)
+                {
+                    accumulated_light += throughput 
+                        * f(surface, woW, kLightDir) 
+                        * kSunColor
+                        * cosTheta;
+                }
             }
         }
 

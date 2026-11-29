@@ -88,6 +88,12 @@ public:
         m_pushConstants.debugViewMode = mode;
     }
 
+    // Sample budget per frame in GI mode
+    void setSamplesPerPixel(uint32_t spp)
+    {
+        m_pushConstants.samplesPerPixel = spp;
+    }
+
     void setDirectLightingMode(bool enabled)
     {
         if (enabled)
@@ -97,6 +103,18 @@ public:
         else
         {
             m_pushConstants.flags &= ~gpu::kFlagDirectLighting;
+        }
+    }
+
+    void setSkyLight(bool enabled)
+    {
+        if (enabled)
+        {
+            m_pushConstants.flags |= gpu::kFlagSkyLight;
+        }
+        else
+        {
+            m_pushConstants.flags &= ~gpu::kFlagSkyLight;
         }
     }
 

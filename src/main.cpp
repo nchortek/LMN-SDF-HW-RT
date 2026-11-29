@@ -51,6 +51,7 @@ enum RenderMode
 
 static int renderMode = kRenderModePathTracer;
 static int debugViewMode = gpu::kDebugViewBricks;
+static int samplesPerPixel = 1;
 static bool enableSolidFaceTest = true;
 
 float zoom, theta, phi;
@@ -144,6 +145,7 @@ void updateRenderMode()
 {
     renderer->setDirectLightingMode(renderMode == kRenderModeDirectLighting);
     renderer->setDebugView(renderMode == kRenderModeDebugView);
+    renderer->setSkyLight(scene->hasSdf);
     
     //brick wireframe colors
     BrickOverlay& overlay = renderer->getBrickOverlay();
@@ -272,6 +274,10 @@ void RenderImGui()
                 renderer->setDebugViewMode(debugViewMode);
             }
             ImGui::Unindent();
+        }
+        else if (ImGui::SliderInt("Samples / pixel", &samplesPerPixel, 1, 64))
+        {
+            renderer->setSamplesPerPixel(static_cast<uint32_t>(samplesPerPixel));
         }
 
         if (renderModeChanged)
