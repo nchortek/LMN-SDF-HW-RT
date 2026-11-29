@@ -100,7 +100,42 @@ void Scene::loadFromJSON(const std::string& jsonName)
 
             int cpuRootIdx = load_csg_scene(sdfCsgPath, localCSGNodes, paddedAABBmin, paddedAABBmax);
 
+#ifdef SDF_ANIMATION
+            //adding animated sphere
+            if (sdfData.contains("ANIMATE") && sdfData["ANIMATE"].get<bool>()) {
+                CSGNode sphere{};
+                sphere.primitive.sphere = { .radius = glm::vec4(0.2f) };
+                sphere.primitive.m_row0 = glm::vec4(1,0,0,0);
+                sphere.primitive.m_row1 = glm::vec4(0,1,0,0);
+                sphere.primitive.m_row2 = glm::vec4(0,0,1,0);
+                sphere.primitive.type = PRIMITIVE_SPHERE;
+                sphere.primitive.color = 0xaaaaff;
+                sphere.type = NODETYPE_PRIMITIVE;
+                sphere.left = sphere.right = -1;
+                sphere.sign = true;
+                localCSGNodes.push_back(sphere);
+
+                CSGNode root{};
+                root.binary_op = BinaryOp(0.1f, true, OP_UNION);
+                root.type = NODETYPE_BINARY;
+                root.sign = true;
+                root.left = cpuRootIdx;
+                root.right = (int)localCSGNodes.size() - 1;
+                localCSGNodes.push_back(root);
+                cpuRootIdx = (int)localCSGNodes.size() - 1;
+
+            }
+#endif
+
             gpuRootIdx = ConvertToGPUTree(cpuRootIdx, localCSGNodes, gpuNodeList, primitiveList, binaryOpList, parents, activeNodes); 
+
+
+#ifdef SDF_ANIMATION
+            //ne wroot is always the last GPU node, and the sphere comes right before it
+            if (cpuRootIdx == (int)localCSGNodes.size() - 1 && sdfData.contains("ANIMATE")) {
+                animPrimIdx = gpuNodeList[gpuNodeList.size() - 2].idx_in_type; //the sphere
+            }
+#endif
 
             nodeCount = (int)localCSGNodes.size();
 

@@ -41,6 +41,12 @@ static bool camchanged = true;
 static bool showGui = true;
 static bool enableDOF = false;
 
+#ifdef SDF_ANIMATION
+static bool animPlaying = true;
+static float animSpeed = 1.0f;
+static double animTime = 0.0; //accumulated, so pausing doesn't make the sphere jump
+#endif
+
 // Mutually excluse render modes, read by raygen to determine shading logic
 enum RenderMode
 {
@@ -314,7 +320,20 @@ void RenderImGui()
             ImGui::SliderFloat("Slice max Y", &sliceMax, low, high);
 
             overlay.setYParams(glm::vec4(sliceMin, sliceMax, sliceMin, sliceMax));
+
+            bool rebake = gpuScene->getRebakeEveryFrame();
+            if (ImGui::Checkbox("Rebake every frame", &rebake)) {
+                gpuScene->setRebakeEveryFrame(rebake);
+            }
         }
+
+#ifdef SDF_ANIMATION
+        if (sdfPruning && scene->animPrimIdx >= 0) {
+            ImGui::SeparatorText("Animation");
+            ImGui::Checkbox("Play", &animPlaying);
+            ImGui::SliderFloat("Speed", &animSpeed, 0.0f, 4.0f);
+        }
+#endif
 
         // Each scope's GPU time, averaged over the last N frames
         ImGui::SeparatorText("GPU timings");
@@ -330,6 +349,41 @@ void RenderImGui()
     }
     gui.renderFrame();
 }
+
+#ifdef SDF_ANIMATION
+//moves the animated sphere along a Lissajous path inside the scene bounds -> from lipschitz, and queues its primitive for upload
+void updateAnimation(){
+    static double lastTime = glfwGetTime();
+    const double now = glfwGetTime();
+    const double dt = now - lastTime;
+    lastTime = now;
+
+    if (!sdfPruning || scene->animPrimIdx < 0 || !animPlaying) {
+        return;
+    }
+    animTime += dt * animSpeed;
+    const float t = (float)animTime;
+
+    //point in [-1,1] 3D
+    glm::vec3 p = glm::vec3(cosf(t), cosf(t * 0.3f), sinf(t)) * sinf(t * 0.56f + 123.4f);
+
+    //Map in the AABB, keeping the whole sphere inside. 
+    const float radius = 0.2f;
+    const glm::vec3 lo = sdfPruning->getAabbMin();
+    const glm::vec3 hi = sdfPruning->getAabbMax();
+    const glm::vec3 center = lo + radius + (p * 0.5f + 0.5f) * (hi - lo - 2.0f * radius);
+
+    //world_to_prim is a pure translation, so the last column is -center
+    Primitive prim = scene->primitiveList[scene->animPrimIdx];
+    prim.m_row0[3] = -center.x;
+    prim.m_row1[3] = -center.y;
+    prim.m_row2[3] = -center.z;
+    sdfPruning->setAnimatedPrimitive((uint32_t)scene->animPrimIdx, prim);
+
+    //raygen still accumulates
+    renderer->resetRenderedFrameCount();
+    }
+#endif
 
 void mainLoop()
 {
@@ -348,6 +402,9 @@ void mainLoop()
         }
 
         updateCamera();
+#ifdef SDF_ANIMATION
+        updateAnimation();
+#endif
 
         std::string title = "CIS565 Path Tracer | " 
             + utilityCore::convertIntToString(static_cast<int>(renderer->getRenderedFrameCount()))

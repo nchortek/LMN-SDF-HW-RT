@@ -25,6 +25,7 @@ public:
     bool init(VulkanContext& context);
     void destroy();
 
+    void recordBake(VkCommandBuffer cmd, uint64_t sdfSceneAddr, const vkutil::Buffer& brickCountBuffer, const vkutil::Buffer& aabbBuffer);
     bool runBaking(uint64_t sdfSceneAddr, const vkutil::Buffer& brickCountBuffer, const vkutil::Buffer& aabbBuffer, uint32_t& outBrickCount);
 
 private:
@@ -43,7 +44,6 @@ private:
     bool createBakingPipeline();
     bool createCountReadbackBuffer();
 
-    void recordBake(VkCommandBuffer cmd, uint64_t sdfSceneAddr, const vkutil::Buffer& brickCountBuffer, const vkutil::Buffer& aabbBuffer);
     void recordCountReadback(VkCommandBuffer cmd, const vkutil::Buffer& brickCountBuffer);
     uint32_t readBrickCount();
 };

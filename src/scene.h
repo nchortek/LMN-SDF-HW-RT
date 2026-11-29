@@ -1,5 +1,7 @@
 #pragma once
 
+#define SDF_ANIMATION
+
 #include "sceneStructs.h"
 #include <vector>
 #include "sdf/csg.h"
@@ -26,6 +28,7 @@ public:
     
     int gpuRootIdx = -1;
     int nodeCount = -1;
+    int animPrimIdx = -1; //primitive index of the animated sphere, -1 if none
 
     std::vector<GPUNode> gpuNodeList;
     std::vector<Primitive> primitiveList;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vk/utils/buffer.h"
+#include "sdf/csg.h"
 
 #include <glm/glm.hpp>
 #include <cstdint>
@@ -77,6 +78,12 @@ public:
     void destroy();
 
     bool runPruning();
+    void recordPruning(VkCommandBuffer cmd);
+
+    void setAnimatedPrimitive(uint32_t idx, const Primitive& prim);
+    bool hasPendingPrimitive() const {
+        return m_hasPendingPrim;
+    }
 
     //getter functions for maaaaaaaaaaaaaaaaarrrrrrrk
     //input buffer data
@@ -170,6 +177,10 @@ private:
     VkAccessFlags2 srcAccess,
     VkPipelineStageFlags2 dstStage,
     VkAccessFlags2 dstAccess);
+
+    bool m_hasPendingPrim = false;
+    uint32_t m_pendingPrimIdx = 0;
+    Primitive m_pendingPrim{};
     
     //pruning port validation
 #ifndef NDEBUG
