@@ -275,7 +275,7 @@ void RenderImGui()
             }
             ImGui::Unindent();
         }
-        else if (ImGui::SliderInt("Samples / pixel", &samplesPerPixel, 1, 64))
+        else if (renderMode == kRenderModePathTracer && ImGui::SliderInt("Samples / pixel", &samplesPerPixel, 1, 32))
         {
             renderer->setSamplesPerPixel(static_cast<uint32_t>(samplesPerPixel));
         }
