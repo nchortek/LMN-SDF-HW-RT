@@ -37,6 +37,14 @@ void main(){
     vec3 bmin = vec3(AabbRef(pc.aabbAddr).aabbs[brick].minValues);
     vec3 bmax = vec3(AabbRef(pc.aabbAddr).aabbs[brick].maxValues);
     
+    //collapse NaN boxes, because NaN compares falsea gainst everything, so the slcie test never catches empty slots, which will produce NaN vertex positions
+    //send unused slots that are past this frame's brick count off0screen
+    if(isnan(bmin.x)){
+        vertColor = vec3(0.0);
+        gl_Position = vec4(2.0,2.0,2.0,1.0);
+        return;
+    }
+
     float bcenterheight = (bmin.y + bmax.y)*0.5;
 
     //discard any brick wireframes that lie outside the slice range

@@ -781,7 +781,7 @@ void GpuScene::recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer) 
 
     //prune ends with its own compute -> compute barrier, so the bake can follow directly
     m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
-    m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
+    m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build primitives for acceleration structure
     
     //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
     //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
