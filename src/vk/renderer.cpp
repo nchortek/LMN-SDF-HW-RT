@@ -814,7 +814,7 @@ bool Renderer::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t swapc
 
     vkCmdBeginRendering(commandBuffer, &renderingInfo);
 
-    m_brickOverlay.recordDrawCommands(commandBuffer, swapchainExtent, m_gpuScene->getSdfAabbAddress(), m_gpuScene->getSdfBrickCount());
+    m_brickOverlay.recordDrawCommands(commandBuffer, swapchainExtent, m_gpuScene->getSdfAabbAddress(), gpu::MAX_BRICKS);// m_gpuScene->getSdfBrickCount());
 
     m_gui.recordDrawCommands(commandBuffer);
 

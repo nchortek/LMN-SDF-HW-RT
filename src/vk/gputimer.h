@@ -13,6 +13,8 @@ class VulkanContext;
 enum class GpuScope : uint32_t
 {
     Frame,
+    Prune,
+    Bake,
     SdfBlas,
     Tlas,
     Trace,
@@ -68,6 +70,8 @@ private:
     // Display names, indexed by GpuScope
     static constexpr std::array<const char*, kScopeCount> kScopeNames = {
         "Frame",
+        "Prune",
+        "Bake",
         "SDF BLAS",
         "TLAS",
         "Trace"
