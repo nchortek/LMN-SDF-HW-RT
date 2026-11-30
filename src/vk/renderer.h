@@ -94,6 +94,16 @@ public:
         m_pushConstants.samplesPerPixel = spp;
     }
 
+    void setAoSamples(uint32_t s)
+    {
+        m_pushConstants.aoSamples = s;
+    }
+
+    void setAoRadius(float r)
+    {
+        m_pushConstants.aoRadius = r;
+    }
+
     void setDirectLightingMode(bool enabled)
     {
         if (enabled)
@@ -115,6 +125,18 @@ public:
         else
         {
             m_pushConstants.flags &= ~gpu::kFlagSkyLight;
+        }
+    }
+
+    void setAmbientOcclusion(bool enabled)
+    {
+        if (enabled)
+        {
+            m_pushConstants.flags |= gpu::kFlagAmbientOcclusion;
+        }
+        else
+        {
+            m_pushConstants.flags &= ~gpu::kFlagAmbientOcclusion;
         }
     }
 
