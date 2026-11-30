@@ -31,7 +31,7 @@ void main()
     }
 
     BrickBakeParams params = BrickBakeParamsBuffer(sdfAddresses.brickBakeParamsAddr).params;
-    
+
     // The cubic domain the bricks cover, which matches the single AABB in the BLAS
     vec3 domainMin = sdfAddresses.domainMin;
     vec3 domainMax = domainMin + vec3(float(VOXELS_PER_SCENE_AXIS) * sdfAddresses.voxelSize);
@@ -56,9 +56,11 @@ void main()
         bool nearField = false;
         float d = sdf_active(p, csgCellIdx(p, sdfAddresses), params, nearField);
 
-        // The ray is inside the surface here, so it can't be entering it
+        // The ray crossed into the surface without meeting the hit test below, either by
+        // starting just inside it or by overshooting it
         if (d < -kInsideEpsilon)
         {
+            reportIntersectionEXT(t, 0u);
             return;
         }
 

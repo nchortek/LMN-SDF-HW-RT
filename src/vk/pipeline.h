@@ -25,7 +25,7 @@ public:
     static constexpr uint32_t kSdfHitSlot = 1;
     static constexpr uint32_t kHitSlotCount = 2;
 
-    // Set to true to replace the SDF hit group's brick intersection with 
+    // Set to true to replace the SDF hit group's brick intersection with
     // the CSG sphere tracer baseline (CSG scenes only)
     static constexpr bool kSphereTraceBaseline = false;
 

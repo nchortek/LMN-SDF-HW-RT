@@ -556,7 +556,7 @@ bool GpuScene::createSdfBLAS(uint32_t brickCount, VkDeviceSize& scratchSize)
     if (Pipeline::kSphereTraceBaseline
         && m_sdfPruning != nullptr)
     {
-        const gpu::Aabb domainAabb{ 
+        const gpu::Aabb domainAabb{
             m_sdfPruning->getAabbMin(),
             m_sdfPruning->getAabbMax() };
 
@@ -575,8 +575,10 @@ bool GpuScene::createSdfBLAS(uint32_t brickCount, VkDeviceSize& scratchSize)
         m_sdfBlasPrimitiveCount = 1;
     }
 
-    // One AABB geometry over the whole AABB buffer. Each box is a primitive, so
-    // gl_PrimitiveID in the intersection and hit shaders is the brick index.
+    // One AABB geometry over the selected AABB buffer
+    //
+    // Each box is a primitive so for bricks gl_PrimitiveID in the intersection
+    // and hit shaders is the brick index
     VkAccelerationStructureGeometryAabbsDataKHR aabbsData{};
     aabbsData.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
     aabbsData.data.deviceAddress = aabbsAddr;
@@ -810,8 +812,13 @@ void GpuScene::recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer) 
 
     //prune ends with its own compute -> compute barrier, so the bake can follow directly
     m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
-    m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
-    
+
+    // The sphere tracer baseline doesn't need bricks
+    if (!Pipeline::kSphereTraceBaseline)
+    {
+        m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
+    }
+
     //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
     //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
     recordMemoryBarrier(
