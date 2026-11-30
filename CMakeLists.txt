@@ -205,7 +205,9 @@ set(shader_entry_points
     miss.rmiss
     mesh.rchit
     sdf_brick.rint
+    sdf_sphere_trace.rint
     sdf.rchit
+    sdf_sphere_trace.rchit
     pruning/culling.comp
     brick_bake.comp
     brick_lines.vert
