@@ -166,8 +166,8 @@ bool Pipeline::createPipeline()
         "raygen.rgen.spv",
         "miss.rmiss.spv",
         "mesh.rchit.spv",
-        "sdf_brick.rint.spv",
-        "sdf.rchit.spv"
+        kSphereTraceBaseline ? "sdf_sphere_trace.rint.spv" : "sdf_brick.rint.spv",
+        kSphereTraceBaseline ? "sdf_sphere_trace.rchit.spv" : "sdf.rchit.spv"
     };
 
     std::array<VkShaderModule, shaderStageCount> shaderModules{};
