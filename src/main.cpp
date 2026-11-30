@@ -58,6 +58,9 @@ enum RenderMode
 static int renderMode = kRenderModePathTracer;
 static int debugViewMode = gpu::kDebugViewBricks;
 static int samplesPerPixel = 1;
+static bool enableAo = false;
+static int aoSamples = 4;
+static float aoRadius = .1f;
 static bool enableSolidFaceTest = true;
 
 float zoom, theta, phi;
@@ -284,6 +287,18 @@ void RenderImGui()
         else if (renderMode == kRenderModePathTracer && ImGui::SliderInt("Samples / pixel", &samplesPerPixel, 1, 32))
         {
             renderer->setSamplesPerPixel(static_cast<uint32_t>(samplesPerPixel));
+        }
+        else if (renderMode == kRenderModeDirectLighting)
+        {
+            if (ImGui::Checkbox("Enable AO", &enableAo)) {
+                renderer->setAmbientOcclusion(enableAo);
+            }
+            if (ImGui::SliderInt("AO Samples", &aoSamples, 1, 64)) {
+                renderer->setAoSamples(aoSamples);
+            }
+            if (ImGui::SliderFloat("AO Radius", &aoRadius, 0.01, 0.5)) {
+                renderer->setAoRadius(aoRadius);
+            }
         }
 
         if (renderModeChanged)
