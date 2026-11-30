@@ -1,0 +1,83 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "gpu/shared.h"
+#include "common.glsl"
+#include "pruning/csg_eval.glsl"
+
+// Sphere tracer shader logic adapted from Barbier et al 2025's
+// Lipschitz Pruning base code (simple.frag.glsl)
+
+layout(push_constant, scalar) uniform PushConstantBlock
+{
+    PushConstants pc;
+};
+
+// Sphere tracing parameters
+const int kMaxSphereTraceSteps = 256;
+const float kHitEpsilon = 5e-4;
+const float kInsideEpsilon = 1e-4;
+
+void main()
+{
+    SceneAddresses sceneAddresses = SceneAddressesBuffer(pc.sceneAddr).deviceAddresses;
+    SdfSceneAddresses sdfAddresses = SdfSceneAddressesBuffer(sceneAddresses.sdfAddr).sdfDeviceAddresses;
+
+    // If we are loading this scene from a .bricks file, there is no CSG to evaluate
+    if (sdfAddresses.brickBakeParamsAddr == uint64_t(0))
+    {
+        return;
+    }
+
+    BrickBakeParams params = BrickBakeParamsBuffer(sdfAddresses.brickBakeParamsAddr).params;
+
+    // The cubic domain the bricks cover, which matches the single AABB in the BLAS
+    vec3 domainMin = sdfAddresses.domainMin;
+    vec3 domainMax = domainMin + vec3(float(VOXELS_PER_SCENE_AXIS) * sdfAddresses.voxelSize);
+
+    // Perform the slab intersection test in object space
+    vec3 invDir = 1.0 / gl_ObjectRayDirectionEXT;
+    vec3 t0 = (domainMin - gl_ObjectRayOriginEXT) * invDir;
+    vec3 t1 = (domainMax - gl_ObjectRayOriginEXT) * invDir;
+    vec3 tNear = min(t0, t1);
+    vec3 tFar = max(t0, t1);
+    float tEnter = max(max(tNear.x, tNear.y), tNear.z);
+    float tExit = min(min(tFar.x, tFar.y), tFar.z);
+
+    // Only march the part of the ray that is inside the domain and within [tMin, tMax]
+    float t = max(tEnter, gl_RayTminEXT);
+    float tEnd = min(tExit, gl_RayTmaxEXT);
+
+    for (int i = 0; i < kMaxSphereTraceSteps && t <= tEnd; i++)
+    {
+        vec3 p = gl_ObjectRayOriginEXT + t * gl_ObjectRayDirectionEXT;
+
+        bool nearField = false;
+        float d = sdf_active(p, csgCellIdx(p, sdfAddresses), params, nearField);
+
+        // The ray crossed into the surface without meeting the hit test below, either by
+        // starting just inside it or by overshooting it
+        if (d < -kInsideEpsilon)
+        {
+            reportIntersectionEXT(t, 0u);
+            return;
+        }
+
+        // Far-field cells only store a distance bound, so a hit must be in the near field
+        if (nearField
+            && (abs(d) < min(kHitEpsilon, kHitEpsilon * t)))
+        {
+            reportIntersectionEXT(t, 0u);
+            return;
+        }
+
+        t += abs(d);
+    }
+
+    // Matching Barbier et al 2025, we treat running out of steps inside the domain as a hit
+    if (t <= tEnd)
+    {
+        reportIntersectionEXT(t, 0u);
+    }
+}

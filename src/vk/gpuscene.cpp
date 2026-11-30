@@ -141,6 +141,7 @@ void GpuScene::destroy()
     vkutil::destroyBuffer(*m_context, m_brickCountBuffer);
     vkutil::destroyBuffer(*m_context, m_sdfSceneAddressesBuffer);
     vkutil::destroyBuffer(*m_context, m_brickBakeParamsBuffer);
+    vkutil::destroyBuffer(*m_context, m_sphereTraceAabbBuffer);
 
     m_context = nullptr;
 }
@@ -547,11 +548,40 @@ bool GpuScene::createSdfBLAS(uint32_t brickCount, VkDeviceSize& scratchSize)
 {
     m_sdfBrickCount = brickCount;
 
-    // One AABB geometry over the whole AABB buffer. Each box is a primitive, so
-    // gl_PrimitiveID in the intersection and hit shaders is the brick index.
+    // By default the BLAS covers every brick slot in the AABB buffer
+    VkDeviceAddress aabbsAddr = m_aabbBuffer.deviceAddress;
+    m_sdfBlasPrimitiveCount = gpu::MAX_BRICKS;
+
+    // The sphere tracer baseline uses a single AABB spanning the whole domain
+    if (Pipeline::kSphereTraceBaseline
+        && m_sdfPruning != nullptr)
+    {
+        const gpu::Aabb domainAabb{
+            m_sdfPruning->getAabbMin(),
+            m_sdfPruning->getAabbMax() };
+
+        if (!vkutil::createAndUploadBuffer(
+            *m_context,
+            &domainAabb,
+            sizeof(domainAabb),
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+            m_sphereTraceAabbBuffer))
+        {
+            fprintf(stderr, "Failed to create the sphere tracer AABB buffer on the GPU.\n");
+            return false;
+        }
+
+        aabbsAddr = m_sphereTraceAabbBuffer.deviceAddress;
+        m_sdfBlasPrimitiveCount = 1;
+    }
+
+    // One AABB geometry over the selected AABB buffer
+    //
+    // Each box is a primitive so for bricks gl_PrimitiveID in the intersection
+    // and hit shaders is the brick index
     VkAccelerationStructureGeometryAabbsDataKHR aabbsData{};
     aabbsData.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
-    aabbsData.data.deviceAddress = m_aabbBuffer.deviceAddress;
+    aabbsData.data.deviceAddress = aabbsAddr;
     aabbsData.stride = sizeof(gpu::Aabb);
 
     m_sdfBlasGeometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
@@ -559,12 +589,12 @@ bool GpuScene::createSdfBLAS(uint32_t brickCount, VkDeviceSize& scratchSize)
     m_sdfBlasGeometry.geometry.aabbs = aabbsData;
     m_sdfBlasGeometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
 
-    // Sized via MAX_BRICKS, so later builds can use any brick count up to that maximum
+    // Sized via m_sdfBlasPrimitiveCount, which every per-frame build also uses
     if (!createAccelStructure(
         VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
         1,
         &m_sdfBlasGeometry,
-        &gpu::MAX_BRICKS,
+        &m_sdfBlasPrimitiveCount,
         kSdfBlasBuildFlags,
         m_sdfBLAS,
         scratchSize))
@@ -702,9 +732,10 @@ void GpuScene::recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer
 
     if (m_sdfBLAS.handle != VK_NULL_HANDLE)
     {
-        // For VK_GEOMETRY_TYPE_AABBS_KHR, a primitive is one AABB (one brick)
+        // For VK_GEOMETRY_TYPE_AABBS_KHR, a primitive is one AABB (one brick, or the whole
+        // domain for the sphere-trace baseline)
         VkAccelerationStructureBuildRangeInfoKHR sdfBuildRange{};
-        sdfBuildRange.primitiveCount = gpu::MAX_BRICKS;//sdfBrickCount;
+        sdfBuildRange.primitiveCount = m_sdfBlasPrimitiveCount;
 
         recordAccelStructureBuild(
             commandBuffer,
@@ -781,8 +812,18 @@ void GpuScene::recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer) 
 
     //prune ends with its own compute -> compute barrier, so the bake can follow directly
     m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
+<<<<<<< HEAD
     m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build primitives for acceleration structure
     
+=======
+
+    // The sphere tracer baseline doesn't need bricks
+    if (!Pipeline::kSphereTraceBaseline)
+    {
+        m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
+    }
+
+>>>>>>> main
     //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
     //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
     recordMemoryBarrier(

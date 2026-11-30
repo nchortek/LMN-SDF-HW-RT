@@ -22,6 +22,9 @@ bool Renderer::init(VulkanContext& context, Swapchain& swapchain, GLFWwindow* wi
     // once on init rather than per-frame
     m_pushConstants.sceneAddr = gpuScene.getSceneAddresses();
     m_pushConstants.renderedFrameCount = 0;
+    m_pushConstants.samplesPerPixel = 1;
+    m_pushConstants.aoSamples = 4;
+    m_pushConstants.aoRadius = .1f;
 
     if (!m_gui.init(context, swapchain, window))
     {

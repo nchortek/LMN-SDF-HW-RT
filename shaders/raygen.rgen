@@ -27,6 +27,7 @@ layout(location = 0) rayPayloadEXT IntersectionInfo payload;
 vec3 primaryRayDirection(vec2 pixel);
 vec3 debugViewColor(Ray ray);
 vec3 directLightingColor(Ray ray);
+float aoFactor(vec3 p, vec3 n);
 SurfaceInteraction sceneIntersect(Ray ray);
 vec3 li_naive(Ray ray);
 vec3 li_direct(Ray ray);
@@ -46,6 +47,7 @@ const vec3 kDebugViewMissColor = vec3(0.1);
 const vec3 kLightDir = normalize(vec3(1.0, 1.0, 1.0));
 const float kAmbientLight = 0.4;
 const vec3 kSkyColor = vec3(0.5294, 0.8078, 0.9216);
+const vec3 kSunColor = vec3(3.0);
 
 #if BRICK_OVERLAY_DEPTH
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer OverlayDepthBuffer{
@@ -93,29 +95,34 @@ void main()
         return;
     }
 
-    const vec2 jitteredPixel = vec2(pixelCoord) + vec2(rng(), rng());
-    vec3 direction = primaryRayDirection(jitteredPixel);
-    vec3 origin = pc.camera.position;
+    // Sample each pixel N times and accumulate just that frame
+    vec3 sampleColor = vec3(0.0);
+    for (uint s=0; s < pc.samplesPerPixel; ++s) {
+        // Jitter within each pixel for "free" AA
+        const vec2 jitteredPixel = vec2(pixelCoord) + vec2(rng(), rng());
+        vec3 direction = primaryRayDirection(jitteredPixel);
+        vec3 origin = pc.camera.position;
 
-    if ((pc.flags & kFlagDepthOfField) != 0u)
-    {
-        vec3 focalPoint = origin + direction * (kFocalDistance / dot(direction, pc.camera.view));
-        vec2 diskSample = squareToDiskConcentric(vec2(rng(), rng())).xy;
-        vec3 pointOnLens = origin + (diskSample.x * kLensRadius * pc.camera.right) + (diskSample.y * kLensRadius * pc.camera.up);
-        direction = normalize(focalPoint - pointOnLens);
-        origin = pointOnLens;
+        // Handle DOF
+        if ((pc.flags & kFlagDepthOfField) != 0u)
+        {
+            vec3 focalPoint = origin + direction * (kFocalDistance / dot(direction, pc.camera.view));
+            vec2 diskSample = squareToDiskConcentric(vec2(rng(), rng())).xy;
+            vec3 pointOnLens = origin + (diskSample.x * kLensRadius * pc.camera.right) + (diskSample.y * kLensRadius * pc.camera.up);
+            direction = normalize(focalPoint - pointOnLens);
+            origin = pointOnLens;
+        }
+
+        // Sample radiance along this ray (naive, direct, or MIS)
+        //sampleColor += li_naive(Ray(origin, direction));
+        //sampleColor += li_direct(Ray(origin, direction));
+        sampleColor += li_mis(Ray(origin ,direction));
     }
 
-    //vec3 sampleColor = li_naive(Ray(origin, direction));
-    //vec3 sampleColor = li_direct(Ray(origin, direction));
-    vec3 sampleColor = li_mis(Ray(origin ,direction));
-
-    if (pc.renderedFrameCount > 0)
-    {
-        vec3 prevAvg = imageLoad(accumImage, pixelCoord).rgb;
-        sampleColor = mix(prevAvg, sampleColor, 1.0 / float(pc.renderedFrameCount + 1));
-    }
-
+    // Average N samples
+    sampleColor /= float(pc.samplesPerPixel);
+    
+    // Save accumulated image
     imageStore(accumImage, pixelCoord, vec4(sampleColor, 1.0));
 
     // Apply Reinhard and gamma correction to the display image.
@@ -205,6 +212,11 @@ vec3 directLightingColor(Ray ray)
 
     float cosTheta = dot(surface.isect.worldShadingNor, kLightDir);
     float lightContribution = 0.0;
+    float ao = 1.0;
+
+    if ((pc.flags & kFlagAmbientOcclusion) != 0u) {
+        ao = aoFactor(surface.isect.worldPos, surface.faceForwardGeometricNor);
+    }
 
     // If the light is in front of the surface, trace a shadow ray
     if (cosTheta > 0.0)
@@ -228,15 +240,50 @@ vec3 directLightingColor(Ray ray)
         if (payload.t == kMiss)
         {
             lightContribution = cosTheta;
+            
+            
         }
     }
 
-    vec3 color = surface.material.baseColor * (kAmbientLight + lightContribution);
+    vec3 color = surface.material.baseColor * (kAmbientLight * ao + lightContribution);
     color = clamp(color, 0.0, 1.0);
 
     // We only apply gamma correction here (and not Reinhardt), because we are not
     // dealing with full HDR color values
     return pow(color, vec3(1.0 / 2.2));
+}
+
+float aoFactor(vec3 p, vec3 n) {
+    uint unoccluded = 0;
+    
+    // Scatter N rays from `p` around `n` of length `aoRadius`
+    // Find the percent of these rays that DON'T hit something
+    // This approximates the percent of ambient light can reach this point
+    for (uint s=0; s<pc.aoSamples; s++) {
+        vec3 dir = localToWorld(n) * squareToHemisphereCosine(vec2(rng(), rng()));
+        Ray shadowRay = spawnRay(p, dir);
+        payload.t = 0.0;
+
+        traceRayEXT(
+            TLAS,
+            gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+            kInstanceMaskAllBitsSet,
+            0,
+            0,
+            0,
+            shadowRay.origin,
+            kTMin,
+            shadowRay.direction,
+            pc.aoRadius,
+            0);
+
+        if (payload.t == kMiss)
+        {
+            unoccluded++;
+        }
+    }
+
+    return unoccluded / float(pc.aoSamples);
 }
 
 SurfaceInteraction sceneIntersect(Ray ray)
@@ -499,6 +546,9 @@ vec3 li_mis(Ray ray)
         if (surface.isect.t == kMiss)
         {
             // Terminate the path on-miss
+            if ((pc.flags & kFlagSkyLight) != 0u) {
+                accumulated_light += kSkyColor * throughput;
+            }
             break;
         }
 
@@ -539,6 +589,34 @@ vec3 li_mis(Ray ray)
                     * le
                     * absDot(wiW_light, surface.isect.worldShadingNor)
                     / lightPdf;
+            }
+
+            // Handle sun directional light!
+            float cosTheta = dot(surface.isect.worldShadingNor, kLightDir);
+            if ((pc.flags & kFlagSkyLight) != 0u && cosTheta > 0) {
+                Ray shadowRay = spawnRay(surface.isect.worldPos, kLightDir);
+                payload.t = 0.0;
+
+                traceRayEXT(
+                    TLAS,
+                    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+                    kInstanceMaskAllBitsSet,
+                    0,
+                    0,
+                    0,
+                    shadowRay.origin,
+                    kTMin,
+                    shadowRay.direction,
+                    kTMax,
+                    0);
+
+                if (payload.t == kMiss)
+                {
+                    accumulated_light += throughput 
+                        * f(surface, woW, kLightDir) 
+                        * kSunColor
+                        * cosTheta;
+                }
             }
         }
 

@@ -104,6 +104,9 @@ private:
     // Pruning-output addresses the brick bake reads (CSG scenes only)
     vkutil::Buffer m_brickBakeParamsBuffer{};
 
+    // The single domain-spanning AABB that the sphere tracer baseline's BLAS is built from
+    vkutil::Buffer m_sphereTraceAabbBuffer{};
+
     SdfPruning* m_sdfPruning = nullptr;
     SdfBaking* m_sdfBaking = nullptr;
 
@@ -129,6 +132,10 @@ private:
     // filled once at load and shared by each structure's size query and every build.
     uint32_t m_sdfBrickCount = 0;
     VkAccelerationStructureGeometryKHR m_sdfBlasGeometry{};
+
+    // One per brick slot, or one in total for the sphere tracer baseline
+    uint32_t m_sdfBlasPrimitiveCount = 0;
+
     vkutil::Buffer m_tlasInstanceBuffer{};
     uint32_t m_tlasInstanceCount = 0;
     VkAccelerationStructureGeometryKHR m_tlasGeometry{};

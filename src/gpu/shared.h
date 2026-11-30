@@ -69,6 +69,8 @@ GPU_CONST uint kFlagDepthOfField = 0x1u;
 GPU_CONST uint kFlagDebugView = 0x2u;
 GPU_CONST uint kFlagDirectLighting = 0x4u;
 GPU_CONST uint kFlagSolidFaceTest = 0x8u;
+GPU_CONST uint kFlagAmbientOcclusion = 0x10u;
+GPU_CONST uint kFlagSkyLight = 0x20u;
 GPU_CONST uint kFlagOverlayDepth = 0x100u;
 
 GPU_CONST uint kDebugViewBricks = 0;
@@ -192,6 +194,9 @@ struct PushConstants
     uint maxDepth;
     uint flags;
     uint debugViewMode;
+    uint samplesPerPixel; // For GI mode
+    uint aoSamples; // # of AO rays per hit
+    float aoRadius;
 };
 
 GPU_NAMESPACE_END
