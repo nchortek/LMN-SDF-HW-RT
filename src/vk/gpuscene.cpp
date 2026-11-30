@@ -735,7 +735,7 @@ void GpuScene::recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer
         // For VK_GEOMETRY_TYPE_AABBS_KHR, a primitive is one AABB (one brick, or the whole
         // domain for the sphere-trace baseline)
         VkAccelerationStructureBuildRangeInfoKHR sdfBuildRange{};
-        sdfBuildRange.primitiveCount = m_sdfBlasPrimitiveCount;
+        sdfBuildRange.primitiveCount = m_sdfBlasPrimitiveCount; //m_sdfBrickCount; //MAX_BRICKS for the brick path, but set to be compatible with the sphere tracer
 
         recordAccelStructureBuild(
             commandBuffer,
@@ -788,46 +788,51 @@ void GpuScene::recordSdfBuilds(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer
 
 //per-frame, overwrites the pruning, brick and AABB buffers, so it first has to wait for the last frame's readers
 void GpuScene::recordSdfBake(VkCommandBuffer commandBuffer, GpuTimer& gpuTimer) {
-    if (m_sdfPruning == nullptr || m_sdfBaking == nullptr) {
-        return;
-    }
-
-    if (!m_rebakeEveryFrame) {
-        return;
-    }
+    //the scene has a pruning object && the scene has a baking object && rebake every frame checkbox is on
+    bool run = m_sdfPruning != nullptr && m_sdfBaking != nullptr && m_rebakeEveryFrame;
 
     //if (!m_rebakeEveryFrame && !m_sdfPruning->hasPendingPrimitive()) {
     //    return;
     //}
 
-    //last frame's readers(rt shaders, overlay vertex sahder, BLAS build reading the aabbs), and last frame's prune/bake writes must finish before the overwrite
-    //A, source access: only previous writes neeed a memory flush, previous reads only need to have finished
-    recordMemoryBarrier(
-        commandBuffer,
-        VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    //so that we don't skip the timers - it can break timer logic
+    if (run) {
+        //last frame's readers(rt shaders, overlay vertex sahder, BLAS build reading the aabbs), and last frame's prune/bake writes must finish before the overwrite
+        //A, source access: only previous writes neeed a memory flush, previous reads only need to have finished
+        recordMemoryBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    }
 
-    //prune ends with its own compute -> compute barrier, so the bake can follow directly
-    m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
+    gpuTimer.begin(commandBuffer, GpuScope::Prune);
+    if (run) {
+        //prune ends with its own compute -> compute barrier, so the bake can follow directly
+        m_sdfPruning->recordPruning(commandBuffer); //pruning and AABB
+    }
+    gpuTimer.end(commandBuffer, GpuScope::Prune);
 
+    gpuTimer.begin(commandBuffer, GpuScope::Bake);
     // The sphere tracer baseline doesn't need bricks
-    if (!Pipeline::kSphereTraceBaseline)
+    if (run && !Pipeline::kSphereTraceBaseline)
     {
         m_sdfBaking->recordBake(commandBuffer, m_sdfSceneAddressesBuffer.deviceAddress, m_brickCountBuffer, m_aabbBuffer); //build acceleration structure
     }
+    gpuTimer.end(commandBuffer, GpuScope::Bake);
 
-    //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
-    //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
-    recordMemoryBarrier(
-        commandBuffer,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-        VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-
+    if (run) {
+        //our writes must come before this frame's readers. Bake output -> BLAS build and RT/overlay shaders
+        //B, destinationa ccess: AS builds reads its AABB input through SHADER_READ
+        recordMemoryBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+            VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    }
 }
 
 // Creates an acceleration structure on the device.
