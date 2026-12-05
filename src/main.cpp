@@ -63,6 +63,9 @@ static int aoSamples = 4;
 static float aoRadius = .1f;
 static bool enableSolidFaceTest = true;
 
+static bool enableAnimatedSphere = false;
+static float blendScale = 1.0f;
+
 float zoom, theta, phi;
 glm::vec3 cameraPosition;
 glm::vec3 ogLookAt; // for recentering the camera
@@ -340,6 +343,10 @@ void RenderImGui()
             if (ImGui::Checkbox("Rebake every frame", &rebake)) {
                 gpuScene->setRebakeEveryFrame(rebake);
             }
+
+            // CSG EDITS
+            ImGui::SeparatorText("CSG Editing");
+            if (ImGui::SliderFloat("Blend Scale", &blendScale, 0.0f, 10.0f)) { renderer->resetRenderedFrameCount(); }
         }
 
 #ifdef SDF_ANIMATION
@@ -365,14 +372,28 @@ void RenderImGui()
     gui.renderFrame();
 }
 
-#ifdef SDF_ANIMATION
-//moves the animated sphere along a Lissajous path inside the scene bounds -> from lipschitz, and queues its primitive for upload
-void updateAnimation(){
+void updateCsg() {
+    if (!sdfPruning || !scene->hasCsg) {
+        return;
+    }
+
     static double lastTime = glfwGetTime();
     const double now = glfwGetTime();
     const double dt = now - lastTime;
     lastTime = now;
 
+    // Copy ops (dont change originals)
+    std::vector<BinaryOp> ops = scene->binaryOpList;
+    
+    // Modify all k vals
+    for (BinaryOp& op : ops) {
+        op = BinaryOp(op.getK() * blendScale, op.getSign(), op.getOp());
+    }
+
+    // Record
+    sdfPruning->setBinaryOps(ops);
+
+#ifdef SDF_ANIMATION
     if (!sdfPruning || scene->animPrimIdx < 0 || !animPlaying) {
         return;
     }
@@ -393,12 +414,12 @@ void updateAnimation(){
     prim.m_row0[3] = -center.x;
     prim.m_row1[3] = -center.y;
     prim.m_row2[3] = -center.z;
-    sdfPruning->setAnimatedPrimitive((uint32_t)scene->animPrimIdx, prim);
+    sdfPruning->queueAnimatedPrimitive((uint32_t)scene->animPrimIdx, prim);
 
     //raygen still accumulates
     renderer->resetRenderedFrameCount();
-    }
 #endif
+}
 
 void mainLoop()
 {
@@ -417,11 +438,9 @@ void mainLoop()
         }
 
         updateCamera();
-#ifdef SDF_ANIMATION
-        updateAnimation();
-#endif
+        updateCsg();
 
-        std::string title = "CIS565 Path Tracer | " 
+        std::string title = "SDF Render-o-matic | " 
             + utilityCore::convertIntToString(static_cast<int>(renderer->getRenderedFrameCount()))
             + " Iterations";
         glfwSetWindowTitle(window, title.c_str());

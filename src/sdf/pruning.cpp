@@ -80,9 +80,18 @@ bool SdfPruning::runPruning(){
 } 
 
 void SdfPruning::recordPruning(VkCommandBuffer cmd) {
-    if (m_hasPendingPrim) {
-        vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, m_pendingPrimIdx * sizeof(Primitive), sizeof(Primitive), &m_pendingPrim);
-        m_hasPendingPrim = false;
+    // Update changed primitives in buffer
+    if (hasPendingPrimitive()) {
+        for (const auto& [idx, prim] : m_pendingPrim) {
+            vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, idx * sizeof(Primitive), sizeof(Primitive), &prim);
+        }
+        m_pendingPrim.clear();
+    }
+
+    // Update changes binary ops in buffer
+    if (hasPendingBinaryOps()) {
+        vkCmdUpdateBuffer(cmd, m_binaryOps.bufferHandle, 0, m_pendingBinaryOps.size() * sizeof(BinaryOp), m_pendingBinaryOps.data());
+        m_pendingBinaryOps.clear();
     }
 
     m_inputIdx = 0;
@@ -125,10 +134,12 @@ void SdfPruning::recordPruning(VkCommandBuffer cmd) {
     }
 }
 
-void SdfPruning::setAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
-    m_pendingPrimIdx = idx;
-    m_pendingPrim = prim;
-    m_hasPendingPrim = true; //recorded at the top of the next recordPruning
+void SdfPruning::queueAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
+    m_pendingPrim.push_back(std::make_tuple(idx, prim));
+}
+
+void SdfPruning::setBinaryOps(const std::vector<BinaryOp>& ops) {
+    m_pendingBinaryOps = ops;
 }
 
 void SdfPruning::setStaticPushConstants(){
