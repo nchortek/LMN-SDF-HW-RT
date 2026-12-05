@@ -59,6 +59,10 @@ struct BinaryOp {
     BinaryOp() = default;
     // 0 = union, 1 = sub, 2 = inter
     BinaryOp(float k, bool sign, uint32_t op);
+
+    float getK() const;
+    uint32_t getOp() const;
+    bool getSign() const;
 };
 
 enum NodeType {

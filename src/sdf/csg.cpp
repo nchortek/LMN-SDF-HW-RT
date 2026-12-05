@@ -15,22 +15,49 @@
 #include <cstdio>
 #include <cassert>
 
-
+// Save binary operation into a single 32 bit unsigned int
+// Layout: 
+// [31 ... 3] = k
+// [2, 1] = op
+// [0] = sign
 BinaryOp::BinaryOp(float k, bool sign, unsigned int op) {
+    // sign -> bit [0]
     uint32_t x = (uint32_t)sign;
-    op &= 3u;
-    x |= (op << 1);
+    
+    // Op -> bits [2, 1]
+    op &= 3u; // 2 bits
+    x |= (op << 1); // Move to bits [1, 2]
 
+    // k -> bits [31 ... 3]
     uint32_t k_bits;
-
     static_assert(sizeof(float) == sizeof(uint32_t));
     memcpy(&k_bits, &k, sizeof(float));
 
-    // clear lower 3 bits
-    k_bits &= ~7u;
+    k_bits &= ~7u; // Mask out lower 3 bits (111)
     x |= k_bits;
 
+    // Save to this struct
     blend_factor_and_sign = x;
+}
+
+// Extract k from the packed uint32_t
+float BinaryOp::getK() const {
+    uint32_t k_bits = blend_factor_and_sign & (~7u);
+    float k;
+    memcpy(&k, &k_bits, sizeof(float));
+    return k;
+}
+
+// Extract op from the packed uint32_t
+uint32_t BinaryOp::getOp() const {
+    // Shift right 1 (remove sign) then grab the lower 2 bits (op)
+    return (blend_factor_and_sign >> 1) & 3u;
+}
+
+// Extract sign from the packed uint32_t
+bool BinaryOp::getSign() const {
+    // Grab lowest bit and convert to bool
+    return (blend_factor_and_sign & 1u) != 0;
 }
 
 void load_json(const char *path, std::vector<CSGNode> &nodes, glm::vec3& aabb_min, glm::vec3& aabb_max) {
