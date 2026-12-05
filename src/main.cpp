@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtx/transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <GLFW/glfw3.h>
 #include "imgui.h"
@@ -27,6 +28,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <random>
 
 static std::string startTimeString;
 
@@ -65,6 +67,37 @@ static bool enableSolidFaceTest = true;
 
 static bool enableAnimatedSphere = false;
 static float blendScale = 1.0f;
+
+#ifdef SDF_THROWABLES
+// Running state for a throwable
+struct Projectile {
+    bool active = false;
+    glm::vec3 pos = glm::vec3(0.0f);
+    glm::vec3 vel = glm::vec3(0.0f);
+    glm::mat3 rot = glm::mat3(1.0f);
+    uint32_t op = OP_UNION;
+    float k = 0.0f;
+    float size = 0.3f;
+};
+static std::vector<Projectile> projectiles;
+static int nextSlot = 0;
+static bool throwRequested = false;
+static int throwOp = OP_UNION;
+static float throwSpeed = 0.5f;
+static float throwGravity = 0.0f;
+static float throwSize = 0.3f;
+static float throwBlend = 0.20f;
+
+// Rain mode! 
+// Spawn throwables at random positions at top of BBOX
+static bool rainMode = false;
+static float rainRate = 4.0f;
+static float rainAccum = 0.0f; // fractional shapes owed, so the rate works at any frame rate
+static std::mt19937 throwRng(123);
+
+// GUI-only op choice: pick union/sub/inter at random per launch
+static constexpr int kThrowOpRandom = -1;
+#endif
 
 float zoom, theta, phi;
 glm::vec3 cameraPosition;
@@ -250,6 +283,98 @@ void InitImguiData(GuiDataContainer* guiData)
     imguiData = guiData;
 }
 
+#ifdef SDF_THROWABLES
+// Resize parked prim(behind cam) and move to pos
+Primitive makeProjectilePrim(int slot, const glm::vec3& pos, const glm::mat3& rot, float size) {
+    Primitive prim = scene->primitiveList[scene->throwShapes[slot].primIdx];
+    switch (prim.type) {
+        case PRIMITIVE_SPHERE:
+            prim.sphere.radius = glm::vec4(0.5f * size);
+            break;
+        case PRIMITIVE_BOX:
+            prim.box.sizes = glm::vec4(size, size, size, 0.0f);
+            break;
+        case PRIMITIVE_CYLINDER:
+            prim.cylinder.height = size;
+            prim.cylinder.radius = 0.5f * size;
+            break;
+        default:
+            break;
+    }
+    prim.m_row0 = glm::vec4(rot[0], -glm::dot(rot[0], pos));
+    prim.m_row1 = glm::vec4(rot[1], -glm::dot(rot[1], pos));
+    prim.m_row2 = glm::vec4(rot[2], -glm::dot(rot[2], pos));
+    return prim;
+}
+
+// Position SDF behind camera out of sight
+void parkProjectile(int slot) {
+    projectiles[slot].active = false;
+    for (const int primIdx : { scene->throwShapes[slot].primIdx, scene->throwShapes[slot].groupPrimIdx }) {
+        sdfPruning->queueAnimatedPrimitive((uint32_t)primIdx, scene->primitiveList[primIdx]);
+    }
+}
+
+// Largest bounding radius of the three shapes=
+static float shapeBoundingRadius(float size) {
+    return 0.87f * size;
+}
+
+// Random 3D rotation
+static glm::mat3 randomRotation() {
+    std::normal_distribution<float> gauss(0.0f, 1.0f);
+    glm::quat q(gauss(throwRng), gauss(throwRng), gauss(throwRng), gauss(throwRng));
+    return glm::mat3_cast(glm::normalize(q));
+}
+
+static uint32_t pickThrowOp() {
+    if (throwOp != kThrowOpRandom) {
+        return (uint32_t)throwOp;
+    }
+    std::uniform_int_distribution<int> pick(0, 1);
+    const uint32_t ops[2] = { OP_UNION, OP_SUB };
+    return ops[pick(throwRng)];
+}
+
+// Takes the next slot and throws
+static void launchNextSlot(const glm::vec3& pos, const glm::vec3& vel) {
+    const int slot = nextSlot;
+    nextSlot = (nextSlot + 1) % (int)projectiles.size();
+
+    parkProjectile(slot);
+
+    Projectile& proj = projectiles[slot];
+    proj.active = true;
+    proj.pos = pos;
+    proj.vel = vel;
+    proj.rot = randomRotation();
+    proj.op = pickThrowOp();
+    proj.k = throwBlend;
+    proj.size = throwSize;
+}
+
+// Throw mode! launches from the camera along the view direction
+void throwProjectile() {
+    const Camera& cam = renderState->camera;
+    const glm::vec3 pos = cam.position + cam.view * (shapeBoundingRadius(throwSize) + 0.25f * throwSize);
+    const glm::vec3 vel = cam.view * throwSpeed + cam.up * (0.3f * throwSpeed);
+    launchNextSlot(pos, vel);
+}
+
+// Rain mode!
+void rainProjectile() {
+    const glm::vec3 lo = sdfPruning->getAabbMin();
+    const glm::vec3 hi = sdfPruning->getAabbMax();
+    const float r = shapeBoundingRadius(throwSize);
+
+    std::uniform_real_distribution<float> randX(lo.x + r, hi.x - r);
+    std::uniform_real_distribution<float> randZ(lo.z + r, hi.z - r);
+    const glm::vec3 pos(randX(throwRng), hi.y - r, randZ(throwRng));
+    const glm::vec3 vel(0.0f, -throwSpeed, 0.0f);
+    launchNextSlot(pos, vel);
+}
+#endif
+
 // LOOK: Un-Comment to check ImGui Usage
 void RenderImGui()
 {
@@ -347,6 +472,49 @@ void RenderImGui()
             // CSG EDITS
             ImGui::SeparatorText("CSG Editing");
             if (ImGui::SliderFloat("Blend Scale", &blendScale, 0.0f, 10.0f)) { renderer->resetRenderedFrameCount(); }
+
+#ifdef SDF_THROWABLES
+            if (!scene->throwShapes.empty()) {
+                ImGui::SeparatorText("Throwables");
+                if (ImGui::RadioButton("Throw (press F)", !rainMode)) { rainMode = false; }
+                ImGui::SameLine();
+                if (ImGui::RadioButton("Rain", rainMode)) { rainMode = true; }
+                if (rainMode) {
+                    ImGui::SliderFloat("Rain rate (shapes/s)", &rainRate, 0.5f, 30.0f);
+                }
+                const int prevThrowOp = throwOp;
+                ImGui::RadioButton("Union", &throwOp, OP_UNION); ImGui::SameLine();
+                ImGui::RadioButton("Subtract", &throwOp, OP_SUB); ImGui::SameLine();
+                ImGui::RadioButton("Intersect", &throwOp, OP_INTER); ImGui::SameLine();
+                ImGui::RadioButton("Random", &throwOp, kThrowOpRandom);
+                if (throwOp == OP_INTER) {
+                    ImGui::TextDisabled("Scene shows only where it overlaps the thrown shapes");
+                }
+                if (throwOp != prevThrowOp) {
+                    renderer->resetRenderedFrameCount(); // entering/leaving intersect changes the whole scene
+                }
+
+                // When exiting intersect mode make sure we can see everything
+                if (prevThrowOp == OP_INTER && throwOp != OP_INTER) {
+                    for (int i = 0; i < (int)projectiles.size(); i++) {
+                        if (projectiles[i].active && projectiles[i].op == OP_INTER) {
+                            parkProjectile(i);
+                        }
+                    }
+                    renderer->resetRenderedFrameCount();
+                }
+                ImGui::SliderFloat("Throw speed", &throwSpeed, 0.01f, 2.0f);
+                ImGui::SliderFloat("Gravity", &throwGravity, 0.0f, 1.0f);
+                ImGui::SliderFloat("Shape size", &throwSize, 0.05f, 1.0f);
+                ImGui::SliderFloat("Throw blend", &throwBlend, 0.0f, 0.3f);
+                if (ImGui::Button("Reset throwables")) {
+                    for (int i = 0; i < (int)projectiles.size(); i++) {
+                        parkProjectile(i);
+                    }
+                    renderer->resetRenderedFrameCount();
+                }
+            }
+#endif
         }
 
 #ifdef SDF_ANIMATION
@@ -389,6 +557,83 @@ void updateCsg() {
     for (BinaryOp& op : ops) {
         op = BinaryOp(op.getK() * blendScale, op.getSign(), op.getOp());
     }
+
+#ifdef SDF_THROWABLES
+    if (!scene->throwShapes.empty()) {
+        if (projectiles.size() != scene->throwShapes.size()) {
+            projectiles.resize(scene->throwShapes.size());
+        }
+
+        // Node signs
+        std::vector<uint16_t> activeNodes = scene->activeNodes;
+
+        // Clamp dt
+        const float step = (float)std::min(dt, 0.05);
+
+        if (rainMode) {
+            rainAccum += step * rainRate;
+            while (rainAccum >= 1.0f) {
+                rainAccum -= 1.0f;
+                rainProjectile();
+            }
+            throwRequested = false;
+        } else {
+            rainAccum = 0.0f;
+            if (throwRequested) {
+                throwRequested = false;
+                throwProjectile();
+            }
+        }
+        const float floorY = sdfPruning->getAabbMin().y;
+        bool anyMoved = false;
+
+        for (int i = 0; i < (int)projectiles.size(); i++) {
+            Projectile& proj = projectiles[i];
+            if (!proj.active) {
+                continue;
+            }
+            anyMoved = true;
+
+            proj.vel.y -= throwGravity * step;
+            proj.pos += proj.vel * step;
+
+            // If below scene reset
+            if (proj.pos.y < floorY - proj.size) {
+                parkProjectile(i);
+                continue;
+            }
+
+            const Primitive prim = makeProjectilePrim(i, proj.pos, proj.rot, proj.size);
+
+            if (proj.op == OP_INTER) {
+                sdfPruning->queueAnimatedPrimitive((uint32_t)scene->throwShapes[i].groupPrimIdx, prim);
+                continue;
+            }
+
+            sdfPruning->queueAnimatedPrimitive((uint32_t)scene->throwShapes[i].primIdx, prim);
+
+            //  union = min (+1), sub = max (-1)
+            ops[scene->throwShapes[i].opIdx] = BinaryOp(proj.k, proj.op == OP_UNION, proj.op);
+
+            // Subtraction = max(left, -right)
+            if (proj.op == OP_SUB) {
+                activeNodes[scene->throwShapes[i].primNodeIdx] |= (uint16_t)(1u << 15);
+            }
+        }
+
+        if (anyMoved) {
+            renderer->resetRenderedFrameCount();
+        }
+
+
+        // Union intersect blobs together
+        if (throwOp == OP_INTER) {
+            ops[scene->throwGroupOpIdx] = BinaryOp(0.0f, false, OP_INTER);
+        }
+
+        sdfPruning->setActiveNodes(activeNodes);
+    }
+#endif
 
     // Record
     sdfPruning->setBinaryOps(ops);
@@ -601,6 +846,11 @@ void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
             case GLFW_KEY_S:
                 showGui = !showGui;
                 break;
+#ifdef SDF_THROWABLES
+            case GLFW_KEY_F:
+                throwRequested = true;
+                break;
+#endif
             case GLFW_KEY_SPACE:
                 camchanged = true;
                 renderState = &scene->state;

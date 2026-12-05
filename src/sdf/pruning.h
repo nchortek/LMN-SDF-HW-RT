@@ -91,6 +91,9 @@ public:
         return !m_pendingBinaryOps.empty();
     }
 
+    // Replaces the initial active node list (node index + sign bit 15)
+    void setActiveNodes(const std::vector<uint16_t>& activeNodes);
+
     //getter functions for maaaaaaaaaaaaaaaaarrrrrrrk
     //input buffer data
     const vkutil::Buffer& getPrims() { 
@@ -189,6 +192,9 @@ private:
 
     // Primitives waiting to change
     std::vector<std::tuple<uint32_t, Primitive>> m_pendingPrim{};
+
+    // Active node list waiting to replace m_activeNodesInit
+    std::vector<uint16_t> m_pendingActiveNodes;
 
     
     //pruning port validation

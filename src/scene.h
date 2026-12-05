@@ -1,13 +1,17 @@
 #pragma once
 
-#define SDF_ANIMATION
+//#define SDF_ANIMATION
+#define SDF_THROWABLES
 
 #include "sceneStructs.h"
 #include <vector>
 #include "sdf/csg.h"
 
+#ifdef SDF_THROWABLES
+constexpr int kNumThrowShapes = 24;
+#endif
 class Scene
-{
+{ 
 public:
     Scene(std::string filename);
 
@@ -34,6 +38,9 @@ public:
     std::vector<Primitive> primitiveList;
     std::vector<BinaryOp> binaryOpList;
 
+    std::vector<ThrowShape> throwShapes;
+    int throwGroupOpIdx = -1; 
+    
     std::vector<uint16_t> parents;
     std::vector<uint16_t> activeNodes;
 

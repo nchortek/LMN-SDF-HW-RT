@@ -38,6 +38,87 @@ Scene::Scene(string filename)
     }
 }
 
+#ifdef SDF_THROWABLES
+// Make throwable primitive behind camera
+static Primitive makeParkedShape(PrimitiveType type, uint32_t color, const glm::vec3& parkPos) {
+    Primitive prim{};
+    prim.m_row0 = glm::vec4(1, 0, 0, -parkPos.x);
+    prim.m_row1 = glm::vec4(0, 1, 0, -parkPos.y);
+    prim.m_row2 = glm::vec4(0, 0, 1, -parkPos.z);
+    prim.type = type;
+    prim.color = color;
+    return prim;
+}
+
+// Cycle between cube/cylinder/sphere
+static std::vector<Primitive> makeThrowableShapes(int count, const glm::vec3& aabbMin, const glm::vec3& aabbMax) {
+    const glm::vec3 parkPos = aabbMax + (aabbMax - aabbMin);
+    const float size = 1.0f;
+
+    std::vector<Primitive> shapes;
+    shapes.reserve(count);
+    for (int i = 0; i < count; i++) {
+        switch (i % 3) {
+            case 0: {
+                Primitive sphere = makeParkedShape(PRIMITIVE_SPHERE, 0xaaaaff, parkPos);
+                sphere.sphere.radius = glm::vec4(0.5f * size);
+                shapes.push_back(sphere);
+                break;
+            }
+            case 1: {
+                Primitive box = makeParkedShape(PRIMITIVE_BOX, 0xffaaaa, parkPos);
+                box.box.sizes = glm::vec4(size, size, size, 0.0f);
+                shapes.push_back(box);
+                break;
+            }
+            default: {
+                Primitive cylinder = makeParkedShape(PRIMITIVE_CYLINDER, 0xaaffaa, parkPos);
+                cylinder.cylinder.height = size;
+                cylinder.cylinder.radius = 0.5f * size;
+                shapes.push_back(cylinder);
+                break;
+            }
+        }
+    }
+    return shapes;
+}
+
+static int appendThrowables(std::vector<CSGNode>& nodes, int rootIdx, const glm::vec3& aabbMin, const glm::vec3& aabbMax) {
+    const std::vector<Primitive> shapes = makeThrowableShapes(kNumThrowShapes, aabbMin, aabbMax);
+    const int chainRoot = appendShapes(nodes, rootIdx, shapes);
+    return appendShapeGroup(nodes, chainRoot, shapes);
+}
+#endif
+
+#ifdef SDF_ANIMATION
+static int appendAnimatedSphere(std::vector<CSGNode>& nodes, int rootIdx) {
+    CSGNode sphere{};
+    sphere.primitive.sphere = { .radius = glm::vec4(0.2f) };
+    sphere.primitive.m_row0 = glm::vec4(1,0,0,0);
+    sphere.primitive.m_row1 = glm::vec4(0,1,0,0);
+    sphere.primitive.m_row2 = glm::vec4(0,0,1,0);
+    sphere.primitive.type = PRIMITIVE_SPHERE;
+    sphere.primitive.color = 0xaaaaff;
+    sphere.type = NODETYPE_PRIMITIVE;
+    sphere.left = sphere.right = -1;
+    sphere.sign = true;
+    nodes.push_back(sphere);
+
+    CSGNode root{};
+    root.binary_op = BinaryOp(0.1f, true, OP_UNION);
+    root.type = NODETYPE_BINARY;
+    root.sign = true;
+    root.left = rootIdx;
+    root.right = (int)nodes.size() - 1;
+    nodes.push_back(root);
+    return (int)nodes.size() - 1;
+}
+
+static int findAnimatedSphere(const std::vector<GPUNode>& gpuNodes) {
+    return gpuNodes[gpuNodes.size() - 2].idx_in_type;
+}
+#endif
+
 void Scene::loadFromJSON(const std::string& jsonName)
 {
     std::ifstream f(jsonName);
@@ -100,41 +181,36 @@ void Scene::loadFromJSON(const std::string& jsonName)
 
             int cpuRootIdx = load_csg_scene(sdfCsgPath, localCSGNodes, paddedAABBmin, paddedAABBmax);
 
+            // Extra nodes appended after the throwable
+            int nodesAfterThrowables = 0;
+
+            // Throwables first, animated sphere last
+#ifdef SDF_THROWABLES
+            cpuRootIdx = appendThrowables(localCSGNodes, cpuRootIdx, paddedAABBmin, paddedAABBmax);
+#endif
 #ifdef SDF_ANIMATION
-            //adding animated sphere
-            if (sdfData.contains("ANIMATE") && sdfData["ANIMATE"].get<bool>()) {
-                CSGNode sphere{};
-                sphere.primitive.sphere = { .radius = glm::vec4(0.2f) };
-                sphere.primitive.m_row0 = glm::vec4(1,0,0,0);
-                sphere.primitive.m_row1 = glm::vec4(0,1,0,0);
-                sphere.primitive.m_row2 = glm::vec4(0,0,1,0);
-                sphere.primitive.type = PRIMITIVE_SPHERE;
-                sphere.primitive.color = 0xaaaaff;
-                sphere.type = NODETYPE_PRIMITIVE;
-                sphere.left = sphere.right = -1;
-                sphere.sign = true;
-                localCSGNodes.push_back(sphere);
-
-                CSGNode root{};
-                root.binary_op = BinaryOp(0.1f, true, OP_UNION);
-                root.type = NODETYPE_BINARY;
-                root.sign = true;
-                root.left = cpuRootIdx;
-                root.right = (int)localCSGNodes.size() - 1;
-                localCSGNodes.push_back(root);
-                cpuRootIdx = (int)localCSGNodes.size() - 1;
-
+            const bool animate = sdfData.contains("ANIMATE") && sdfData["ANIMATE"].get<bool>();
+            if (animate) {
+                cpuRootIdx = appendAnimatedSphere(localCSGNodes, cpuRootIdx);
+                nodesAfterThrowables = 2;
             }
 #endif
 
-            gpuRootIdx = ConvertToGPUTree(cpuRootIdx, localCSGNodes, gpuNodeList, primitiveList, binaryOpList, parents, activeNodes); 
-
+            gpuRootIdx = ConvertToGPUTree(cpuRootIdx, localCSGNodes, gpuNodeList, primitiveList, binaryOpList, parents, activeNodes);
 
 #ifdef SDF_ANIMATION
-            //ne wroot is always the last GPU node, and the sphere comes right before it
-            if (cpuRootIdx == (int)localCSGNodes.size() - 1 && sdfData.contains("ANIMATE")) {
-                animPrimIdx = gpuNodeList[gpuNodeList.size() - 2].idx_in_type; //the sphere
+            if (animate) {
+                animPrimIdx = findAnimatedSphere(gpuNodeList);
             }
+#endif
+
+#ifdef SDF_THROWABLES
+            // Find GPU side throwable prim slots
+            throwShapes = findShapes(gpuNodeList, kNumThrowShapes, nodesAfterThrowables + 2 * kNumThrowShapes);
+            throwGroupOpIdx = findShapeGroup(gpuNodeList, throwShapes, nodesAfterThrowables);
+            std::cout << "throw slots: " << throwShapes.size() << " (chain prims " << throwShapes.front().primIdx
+                      << ".." << throwShapes.back().primIdx << ", group prims " << throwShapes.front().groupPrimIdx
+                      << ".." << throwShapes.back().groupPrimIdx << ", group op " << throwGroupOpIdx << ")" << std::endl;
 #endif
 
             nodeCount = (int)localCSGNodes.size();
