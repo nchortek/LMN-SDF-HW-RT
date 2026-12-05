@@ -162,29 +162,35 @@ vec3 debugViewColor(Ray ray)
     }
 
     // Pick the ID to color by (bricks, pruning cells, or voxels)
-    // Default to brick ID (aka primitive ID)
+    // Default to primitive ID
     uint id = surface.isect.primitiveId;
     // Otherwise unpack SDF data
-    if (pc.debugViewMode != kDebugViewBricks)
+    SceneAddresses sceneAddresses = SceneAddressesBuffer(pc.sceneAddr).deviceAddresses;
+    if (sceneAddresses.sdfAddr != uint64_t(0))
     {
-        SceneAddresses sceneAddresses = SceneAddressesBuffer(pc.sceneAddr).deviceAddresses;
-        if (sceneAddresses.sdfAddr != uint64_t(0))
+        SdfSceneAddresses sdf = SdfSceneAddressesBuffer(sceneAddresses.sdfAddr).sdfDeviceAddresses;
+        vec3 voxelPos = worldToVoxel(surface.isect.worldPos, sdf);
+        if (all(greaterThanEqual(voxelPos, vec3(0.0)))
+            && all(lessThan(voxelPos, vec3(float(VOXELS_PER_SCENE_AXIS)))))
         {
-            SdfSceneAddresses sdf = SdfSceneAddressesBuffer(sceneAddresses.sdfAddr).sdfDeviceAddresses;
-            vec3 voxelPos = worldToVoxel(surface.isect.worldPos, sdf);
-            if (all(greaterThanEqual(voxelPos, vec3(0.0)))
-                && all(lessThan(voxelPos, vec3(float(VOXELS_PER_SCENE_AXIS)))))
+            // Bricks color by the brick's morton code
+            if (pc.debugViewMode == kDebugViewBricks)
             {
-                // Pruning cells
-                if (pc.debugViewMode == kDebugViewCells)
+                uint brickCount = UintArrayRef(sdf.brickCountAddr).tab[0];
+                if (surface.isect.primitiveId < brickCount)
                 {
-                    id = uint(csgCellIdx(surface.isect.worldPos, sdf));
+                    id = MortonBuffer(sdf.mortonsAddr).mortons[surface.isect.primitiveId];
                 }
-                // Voxels
-                else
-                {
-                    id = morton_encode(ivec3(floor(voxelPos)));
-                }
+            }
+            // Pruning cells
+            else if (pc.debugViewMode == kDebugViewCells)
+            {
+                id = uint(csgCellIdx(surface.isect.worldPos, sdf));
+            }
+            // Voxels
+            else
+            {
+                id = morton_encode(ivec3(floor(voxelPos)));
             }
         }
     }
