@@ -83,15 +83,14 @@ static std::vector<Projectile> projectiles;
 static int nextSlot = 0;
 static bool throwRequested = false;
 static int throwOp = OP_UNION;
-static float throwSpeed = 0.5f;
-static float throwGravity = 0.0f;
+static float throwSpeed = 0.2f;
 static float throwSize = 0.3f;
-static float throwBlend = 0.20f;
+static float throwBlend = 0.25f;
 
 // Rain mode! 
 // Spawn throwables at random positions at top of BBOX
 static bool rainMode = false;
-static float rainRate = 4.0f;
+static float rainRate = 1.5f;
 static float rainAccum = 0.0f; // fractional shapes owed, so the rate works at any frame rate
 static std::mt19937 throwRng(123);
 
@@ -194,11 +193,7 @@ void updateRenderMode()
     
     //brick wireframe colors
     BrickOverlay& overlay = renderer->getBrickOverlay();
-    if(renderMode == kRenderModeDebugView){
-        overlay.setColorMode(gpu::OverlayColorBrickId);
-        overlay.setColor(glm::vec4(1.0f));
-    }
-    else if(scene->hasSdf){
+    if(renderMode == kRenderModeDebugView || scene->hasSdf){
         overlay.setColorMode(gpu::OverlayColorHeight);
         overlay.setColor(glm::vec4(1.0f));
     }
@@ -337,9 +332,20 @@ static uint32_t pickThrowOp() {
 }
 
 // Takes the next slot and throws
-static void launchNextSlot(const glm::vec3& pos, const glm::vec3& vel) {
-    const int slot = nextSlot;
-    nextSlot = (nextSlot + 1) % (int)projectiles.size();
+static bool launchNextSlot(const glm::vec3& pos, const glm::vec3& vel, bool recycle) {
+    int slot = -1;
+    const int count = (int)projectiles.size();
+    for (int n = 0; n < count; n++) {
+        const int candidate = (nextSlot + n) % count;
+        if (recycle || !projectiles[candidate].active) {
+            slot = candidate;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return false;
+    }
+    nextSlot = (slot + 1) % count;
 
     parkProjectile(slot);
 
@@ -351,14 +357,36 @@ static void launchNextSlot(const glm::vec3& pos, const glm::vec3& vel) {
     proj.op = pickThrowOp();
     proj.k = throwBlend;
     proj.size = throwSize;
+    return true;
 }
 
-// Throw mode! launches from the camera along the view direction
+// Ray vs AABB
+static bool rayAabb(const glm::vec3& origin, const glm::vec3& dir, const glm::vec3& lo, const glm::vec3& hi,
+                    float& tEnter, float& tExit) {
+    const glm::vec3 invDir = 1.0f / dir;
+    const glm::vec3 t0 = (lo - origin) * invDir;
+    const glm::vec3 t1 = (hi - origin) * invDir;
+    const glm::vec3 tNear = glm::min(t0, t1);
+    const glm::vec3 tFar = glm::max(t0, t1);
+    tEnter = std::max(tNear.x, std::max(tNear.y, tNear.z));
+    tExit = std::min(tFar.x, std::min(tFar.y, tFar.z));
+    return tEnter <= tExit && tExit > 0.0f;
+}
+
+// Throw mode! Launches along the view direction
 void throwProjectile() {
     const Camera& cam = renderState->camera;
-    const glm::vec3 pos = cam.position + cam.view * (shapeBoundingRadius(throwSize) + 0.25f * throwSize);
-    const glm::vec3 vel = cam.view * throwSpeed + cam.up * (0.3f * throwSpeed);
-    launchNextSlot(pos, vel);
+    const float r = shapeBoundingRadius(throwSize);
+
+    float tEnter, tExit;
+    if (!rayAabb(cam.position, cam.view, sdfPruning->getAabbMin(), sdfPruning->getAabbMax(), tEnter, tExit)) {
+        return; // looking away from the scene: nothing to throw at
+    }
+
+     const float t = std::max(tEnter + r, r + 0.25f * throwSize);
+    const glm::vec3 pos = cam.position + cam.view * t;
+    const glm::vec3 vel = cam.view * throwSpeed; // straight line along the view direction
+    launchNextSlot(pos, vel, true);
 }
 
 // Rain mode!
@@ -371,7 +399,7 @@ void rainProjectile() {
     std::uniform_real_distribution<float> randZ(lo.z + r, hi.z - r);
     const glm::vec3 pos(randX(throwRng), hi.y - r, randZ(throwRng));
     const glm::vec3 vel(0.0f, -throwSpeed, 0.0f);
-    launchNextSlot(pos, vel);
+    launchNextSlot(pos, vel, false);
 }
 #endif
 
@@ -480,7 +508,7 @@ void RenderImGui()
                 ImGui::SameLine();
                 if (ImGui::RadioButton("Rain", rainMode)) { rainMode = true; }
                 if (rainMode) {
-                    ImGui::SliderFloat("Rain rate (shapes/s)", &rainRate, 0.5f, 30.0f);
+                    ImGui::SliderFloat("Rain rate", &rainRate, 0.5f, 30.0f);
                 }
                 const int prevThrowOp = throwOp;
                 ImGui::RadioButton("Union", &throwOp, OP_UNION); ImGui::SameLine();
@@ -503,11 +531,10 @@ void RenderImGui()
                     }
                     renderer->resetRenderedFrameCount();
                 }
-                ImGui::SliderFloat("Throw speed", &throwSpeed, 0.01f, 2.0f);
-                ImGui::SliderFloat("Gravity", &throwGravity, 0.0f, 1.0f);
-                ImGui::SliderFloat("Shape size", &throwSize, 0.05f, 1.0f);
-                ImGui::SliderFloat("Throw blend", &throwBlend, 0.0f, 0.3f);
-                if (ImGui::Button("Reset throwables")) {
+                ImGui::SliderFloat("Speed", &throwSpeed, 0.01f, 2.0f);
+                ImGui::SliderFloat("Size", &throwSize, 0.05f, 1.0f);
+                ImGui::SliderFloat("Blend", &throwBlend, 0.0f, 0.3f);
+                if (ImGui::Button("Reset")) {
                     for (int i = 0; i < (int)projectiles.size(); i++) {
                         parkProjectile(i);
                     }
@@ -584,7 +611,9 @@ void updateCsg() {
                 throwProjectile();
             }
         }
-        const float floorY = sdfPruning->getAabbMin().y;
+        const glm::vec3 aabbMin = sdfPruning->getAabbMin();
+        const glm::vec3 aabbMax = sdfPruning->getAabbMax();
+        const glm::vec3 aabbCenter = 0.5f * (aabbMin + aabbMax);
         bool anyMoved = false;
 
         for (int i = 0; i < (int)projectiles.size(); i++) {
@@ -594,11 +623,12 @@ void updateCsg() {
             }
             anyMoved = true;
 
-            proj.vel.y -= throwGravity * step;
             proj.pos += proj.vel * step;
 
-            // If below scene reset
-            if (proj.pos.y < floorY - proj.size) {
+            const glm::vec3 margin(shapeBoundingRadius(proj.size));
+            const bool outside = glm::any(glm::lessThan(proj.pos, aabbMin - margin)) || glm::any(glm::greaterThan(proj.pos, aabbMax + margin));
+            const bool movingAway = glm::dot(proj.vel, proj.pos - aabbCenter) > 0.0f;
+            if (outside && movingAway) {
                 parkProjectile(i);
                 continue;
             }
