@@ -9,6 +9,8 @@
 #include "cube.h"
 #include "icosphere.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -50,6 +52,15 @@ static Primitive makeParkedShape(PrimitiveType type, uint32_t color, const glm::
     return prim;
 }
 
+static uint32_t hsvToRgb(float h, float s, float v) {
+    auto channel = [&](float n) {
+        const float k = std::fmod(n + h * 6.0f, 6.0f);
+        const float c = v - v * s * std::max(0.0f, std::min({ k, 4.0f - k, 1.0f }));
+        return (uint32_t)std::lround(c * 255.0f);
+    };
+    return channel(5.0f) | (channel(3.0f) << 8) | (channel(1.0f) << 16);
+}
+
 // Cycle between cube/cylinder/sphere
 static std::vector<Primitive> makeThrowableShapes(int count, const glm::vec3& aabbMin, const glm::vec3& aabbMax) {
     const glm::vec3 parkPos = aabbMax + (aabbMax - aabbMin);
@@ -57,22 +68,29 @@ static std::vector<Primitive> makeThrowableShapes(int count, const glm::vec3& aa
 
     std::vector<Primitive> shapes;
     shapes.reserve(count);
+    // Rotate hue color
+    const float saturation = .73f;
+    const float goldenRatio = 0.618f;
+
     for (int i = 0; i < count; i++) {
+        const float hue = std::fmod(i * goldenRatio, 1.0f);
+        const uint32_t color = hsvToRgb(hue, saturation, 1.0f);
+
         switch (i % 3) {
             case 0: {
-                Primitive sphere = makeParkedShape(PRIMITIVE_SPHERE, 0xaaaaff, parkPos);
+                Primitive sphere = makeParkedShape(PRIMITIVE_SPHERE, color, parkPos);
                 sphere.sphere.radius = glm::vec4(0.5f * size);
                 shapes.push_back(sphere);
                 break;
             }
             case 1: {
-                Primitive box = makeParkedShape(PRIMITIVE_BOX, 0xffaaaa, parkPos);
+                Primitive box = makeParkedShape(PRIMITIVE_BOX, color, parkPos);
                 box.box.sizes = glm::vec4(size, size, size, 0.0f);
                 shapes.push_back(box);
                 break;
             }
             default: {
-                Primitive cylinder = makeParkedShape(PRIMITIVE_CYLINDER, 0xaaffaa, parkPos);
+                Primitive cylinder = makeParkedShape(PRIMITIVE_CYLINDER, color, parkPos);
                 cylinder.cylinder.height = size;
                 cylinder.cylinder.radius = 0.5f * size;
                 shapes.push_back(cylinder);
