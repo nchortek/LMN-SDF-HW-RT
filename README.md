@@ -6,14 +6,12 @@ CSG to Hardware RT: Real-Time SDF Ray Tracing
 * Nathan Chortek
   * [LinkedIn](https://www.linkedin.com/in/nathan-chortek/), [personal website](https://www.nathanchortek.com/)
 * Luke Kwon
-  * [TODO: LinkedIn / website]
+  * [LinkedIn](https://www.linkedin.com/in/hyukchekwon/), [personal website](https://luke-kwon.com/)
 * Mark Melkumyan
-  * [TODO: LinkedIn / website]
+  * [LinkedIn](https://www.linkedin.com/in/mark-melkumyan/), [personal website](https://www.marklikes.art/)
 * Tested on: Windows 11, AMD Ryzen AI 9 HX 370, NVIDIA GeForce RTX 5090 Laptop GPU
 
 <img src="img/cover_path_traced.png">
-
-[TODO: demo video]
 
 ## Overview
 
@@ -77,8 +75,6 @@ A Voxel's 8 Corner Samples and the Surface They Define (figure from Hansson Söd
 Every frame, the whole pruning chain runs before tracing, so the renderer always reflects the current state of the CSG:
 
 **CSG --> Prune --> Brick Bake (w/ Tight AABBs) --> BLAS/TLAS Rebuild --> Trace**
-
-[TODO: pipeline diagram, CSG --> Bricks --> HW RT, per-frame ("Per-Frame Prune/Bake" slide)]
 
 ### Prune
 
@@ -258,23 +254,23 @@ Included SDF scenes: `sdf_monument.json`, `sdf_monument_animated.json`, `sdf_tes
 
 ### Papers
 
-Barbier, W., et al. 2025. Lipschitz Pruning: Hierarchical Simplification of Primitive-Based SDFs. [TODO: Link]
+Barbier, W., et al. 2025. Lipschitz Pruning: Hierarchical Simplification of Primitive-Based SDFs. [Link](https://wbrbr.org/publications/LipschitzPruning/)
 
-Hansson Söderlund, H., Evans, A., Akenine-Möller, T. 2022. Ray Tracing of Signed Distance Function Grids. *Journal of Computer Graphics Techniques*. [TODO: Link]
+Hansson Söderlund, H., Evans, A., Akenine-Möller, T. 2022. Ray Tracing of Signed Distance Function Grids. *Journal of Computer Graphics Techniques*. [Link](https://research.nvidia.com/publication/2022-09_ray-tracing-signed-distance-function-grids)
 
-Hansson-Söderlund, H., Akenine-Möller, T. 2023. Tight Bounding Boxes for Voxels and Bricks in a Signed Distance Field Ray Tracer. [TODO: Link]
+Hansson-Söderlund, H., Akenine-Möller, T. 2023. Tight Bounding Boxes for Voxels and Bricks in a Signed Distance Field Ray Tracer. [Link](https://research.nvidia.com/publication/2023-05_tight-bounding-boxes-voxels-and-bricks-signed-distance-field-ray-tracer)
 
 ### Source Code
 
-Lipschitz Pruning source code (pruning compute shaders, CSG evaluation and the sphere tracer baseline). [TODO: Link]
+Lipschitz Pruning source code (pruning compute shaders, CSG evaluation and the sphere tracer baseline). [Link](https://github.com/wbrbr/LipschitzPruning)
 
 ### Images
 
-Complex SDF scene ("Snail") by Inigo Quilez. [TODO: Link]
+Complex SDF scene ("Snail") by Inigo Quilez. [Link](https://www.shadertoy.com/view/ld3Gz2)
 
-CSG tree diagram. [TODO: Link]
+CSG tree diagram. [Link](https://en.wikipedia.org/wiki/Constructive_solid_geometry)
 
-Sphere tracing diagram. [TODO: Link]
+Sphere tracing diagram. [Link](https://www.researchgate.net/figure/The-sphere-tracing-algorithm-takes-distance-sized-steps-along-the-ray-These-distance_fig1_348518012)
 
 Pruned CSG tree figure from Barbier et al. 2025, voxel sample figure from Hansson Söderlund et al. 2022.
 
