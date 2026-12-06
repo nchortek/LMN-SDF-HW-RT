@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <tuple>
 
 class VulkanContext;
 class Scene;
@@ -80,12 +81,20 @@ public:
     bool runPruning();
     void recordPruning(VkCommandBuffer cmd);
 
-    void setAnimatedPrimitive(uint32_t idx, const Primitive& prim);
     //overwrites primitives with first, first + prims.size at the top of the next recordPruning
     void setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims);
+    void queueAnimatedPrimitive(uint32_t idx, const Primitive& prim);
     bool hasPendingPrimitive() const {
-        return m_hasPendingPrim || m_hasPendingRange;
+        return !m_pendingPrim.empty() || m_hasPendingRange;
     }
+
+    void setBinaryOps(const std::vector<BinaryOp>& ops);
+    bool hasPendingBinaryOps() const {
+        return !m_pendingBinaryOps.empty();
+    }
+
+    // Replaces the initial active node list (node index + sign bit 15)
+    void setActiveNodes(const std::vector<uint16_t>& activeNodes);
 
     //getter functions for maaaaaaaaaaaaaaaaarrrrrrrk
     //input buffer data
@@ -180,14 +189,18 @@ private:
     VkPipelineStageFlags2 dstStage,
     VkAccessFlags2 dstAccess);
 
-    bool m_hasPendingPrim = false;
-    uint32_t m_pendingPrimIdx = 0;
-    Primitive m_pendingPrim{};
-
     bool m_hasPendingRange = false;
     uint32_t m_pendingRangeFirst = 0;
     std::vector<Primitive> m_pendingRange;
-    
+    // Boolean ops waiting to change
+    std::vector<BinaryOp> m_pendingBinaryOps;
+
+    // Primitives waiting to change
+    std::vector<std::tuple<uint32_t, Primitive>> m_pendingPrim{};
+
+    // Active node list waiting to replace m_activeNodesInit
+    std::vector<uint16_t> m_pendingActiveNodes;
+
     //pruning port validation
 #ifndef NDEBUG
     bool readbackBuffer(const vkutil::Buffer& src, VkDeviceSize size, void* dst);

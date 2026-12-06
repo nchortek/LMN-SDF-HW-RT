@@ -93,9 +93,25 @@ void SdfPruning::recordPruning(VkCommandBuffer cmd) {
         m_hasPendingRange = false;
     }
 
-    if (m_hasPendingPrim) {
-        vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, m_pendingPrimIdx * sizeof(Primitive), sizeof(Primitive), &m_pendingPrim);
-        m_hasPendingPrim = false;
+    // Update changed primitives in buffer
+    if (hasPendingPrimitive()) {
+        for (const auto& [idx, prim] : m_pendingPrim) {
+            vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, idx * sizeof(Primitive), sizeof(Primitive), &prim);
+        }
+        m_pendingPrim.clear();
+    }
+
+    // Update changes binary ops in buffer
+    if (hasPendingBinaryOps()) {
+        vkCmdUpdateBuffer(cmd, m_binaryOps.bufferHandle, 0, m_pendingBinaryOps.size() * sizeof(BinaryOp), m_pendingBinaryOps.data());
+        m_pendingBinaryOps.clear();
+    }
+
+    // Update the initial active node list (node signs)
+    if (!m_pendingActiveNodes.empty()) {
+        vkCmdUpdateBuffer(cmd, m_activeNodesInit.bufferHandle, 0, m_pendingActiveNodes.size() * sizeof(uint16_t), m_pendingActiveNodes.data());
+        m_pendingActiveNodes.clear();
+        recordMemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
     }
 
     m_inputIdx = 0;
@@ -138,10 +154,26 @@ void SdfPruning::recordPruning(VkCommandBuffer cmd) {
     }
 }
 
-void SdfPruning::setAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
-    m_pendingPrimIdx = idx;
-    m_pendingPrim = prim;
-    m_hasPendingPrim = true; //recorded at the top of the next recordPruning
+void SdfPruning::queueAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
+    for (auto& [queuedIdx, queuedPrim] : m_pendingPrim) {
+        if (queuedIdx == idx) {
+            queuedPrim = prim;
+            return;
+        }
+    }
+    m_pendingPrim.push_back(std::make_tuple(idx, prim));
+}
+
+void SdfPruning::setActiveNodes(const std::vector<uint16_t>& activeNodes) {
+    assert((int)activeNodes.size() == m_nodeCount);
+    m_pendingActiveNodes = activeNodes;
+    if (m_pendingActiveNodes.size() % 2 != 0) {
+        m_pendingActiveNodes.push_back(0); // pad to 4 bytes
+    }
+}
+
+void SdfPruning::setBinaryOps(const std::vector<BinaryOp>& ops) {
+    m_pendingBinaryOps = ops;
 }
 
 void SdfPruning::setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims) {
@@ -260,7 +292,12 @@ bool SdfPruning::createInputBuffers(const Scene& scene){
         return false;
     }
 
-    if (!vkutil::createAndUploadBuffer(*m_context, scene.activeNodes.data(), scene.activeNodes.size()*sizeof(uint16_t), buffer_usage, m_activeNodesInit)){
+    // Padded to an even count
+    std::vector<uint16_t> paddedActiveNodes = scene.activeNodes;
+    if (paddedActiveNodes.size() % 2 != 0) {
+        paddedActiveNodes.push_back(0);
+    }
+    if (!vkutil::createAndUploadBuffer(*m_context, paddedActiveNodes.data(), paddedActiveNodes.size()*sizeof(uint16_t), buffer_usage, m_activeNodesInit)){
       fprintf(stderr, "Failed to create the activenodes buffer on the GPU.\n");
         return false;
     }
