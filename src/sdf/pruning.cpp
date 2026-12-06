@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "vk/context.h"
 #include "vk/pipeline.h"
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <utility>
@@ -80,6 +81,18 @@ bool SdfPruning::runPruning(){
 } 
 
 void SdfPruning::recordPruning(VkCommandBuffer cmd) {
+    //Range upload first, so a single-primitive update in the same frame still wins.
+    //vkCmdUpdateBuffer copies the bytes into the command buffer now and allows at most 65536 bytes per call, so the range goes up in chunks of whole primitives. The transfer -> compute barrier covers it, like the single update.
+    if (m_hasPendingRange) {
+        const size_t maxPerChunk = 65536 / sizeof(Primitive);
+        for (size_t start = 0; start < m_pendingRange.size(); start += maxPerChunk) {
+            const size_t count = std::min(maxPerChunk, m_pendingRange.size() - start);
+            vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, (m_pendingRangeFirst + start) * sizeof(Primitive),
+                              count * sizeof(Primitive), m_pendingRange.data() + start);
+        }
+        m_hasPendingRange = false;
+    }
+
     if (m_hasPendingPrim) {
         vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, m_pendingPrimIdx * sizeof(Primitive), sizeof(Primitive), &m_pendingPrim);
         m_hasPendingPrim = false;
@@ -129,6 +142,15 @@ void SdfPruning::setAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
     m_pendingPrimIdx = idx;
     m_pendingPrim = prim;
     m_hasPendingPrim = true; //recorded at the top of the next recordPruning
+}
+
+void SdfPruning::setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims) {
+    if (prims.empty()) {
+        return;
+    }
+    m_pendingRangeFirst = first;
+    m_pendingRange = prims;
+    m_hasPendingRange = true; //recorded at the top of the next recordPruning
 }
 
 void SdfPruning::setStaticPushConstants(){

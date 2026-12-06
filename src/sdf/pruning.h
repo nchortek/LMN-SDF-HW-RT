@@ -81,8 +81,10 @@ public:
     void recordPruning(VkCommandBuffer cmd);
 
     void setAnimatedPrimitive(uint32_t idx, const Primitive& prim);
+    //overwrites primitives with first, first + prims.size at the top of the next recordPruning
+    void setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims);
     bool hasPendingPrimitive() const {
-        return m_hasPendingPrim;
+        return m_hasPendingPrim || m_hasPendingRange;
     }
 
     //getter functions for maaaaaaaaaaaaaaaaarrrrrrrk
@@ -181,6 +183,10 @@ private:
     bool m_hasPendingPrim = false;
     uint32_t m_pendingPrimIdx = 0;
     Primitive m_pendingPrim{};
+
+    bool m_hasPendingRange = false;
+    uint32_t m_pendingRangeFirst = 0;
+    std::vector<Primitive> m_pendingRange;
     
     //pruning port validation
 #ifndef NDEBUG

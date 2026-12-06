@@ -343,7 +343,7 @@ void RenderImGui()
         }
 
 #ifdef SDF_ANIMATION
-        if (sdfPruning && scene->animPrimIdx >= 0) {
+        if (sdfPruning && (scene->animPrimIdx >= 0 || scene->swim)) {
             ImGui::SeparatorText("Animation");
             ImGui::Checkbox("Play", &animPlaying);
             ImGui::SliderFloat("Speed", &animSpeed, 0.0f, 4.0f);
@@ -366,6 +366,71 @@ void RenderImGui()
 }
 
 #ifdef SDF_ANIMATION
+//Whale swim
+//Every primitive carries an animGroup in pad0: 0 = static (monument), 1 = whale body, 2 = tail, 3 = left flipper, 4 = right flipper
+static std::vector<Primitive> swimRestPrims; //rest pose of the animated block, captured once
+static uint32_t swimFirst = 0; //index of the first animated primitive
+
+// Rotation by deg about axis through pivot, then translation by offset
+static glm::mat4 aboutPivot(float deg, glm::vec3 axis, glm::vec3 pivot, glm::vec3 offset = glm::vec3(0.0f)) {
+    return glm::translate(pivot + offset) * glm::rotate(glm::radians(deg), axis) * glm::translate(-pivot);
+}
+
+static void updateSwim(float t) {
+    if (swimRestPrims.empty()) {
+        const std::vector<Primitive>& all = scene->primitiveList;
+        int first = -1, last = -1;
+        for (int i = 0; i < (int)all.size(); i++) {
+            if (all[i].pad0 > 0.5f) {
+                if (first < 0) first = i;
+                last = i;
+            }
+        }
+        if (first < 0) {
+            return; // nothing tagged
+        }
+        swimFirst = (uint32_t)first;
+        swimRestPrims.assign(all.begin() + first, all.begin() + last + 1);
+    }
+
+    const float s = scene->swimScale;
+    const glm::vec3 o = scene->swimOrigin;
+    const float w = 2.0f * 3.14159265f / 4.0f; // one slow swim stroke every 4 seconds
+
+    //straight line from SWIM_ORIGIN to FLY_TO over FLY_PERIOD seconds, then wrap around
+    glm::mat4 path(1.0f);
+    if (scene->fly) {
+        const float u = t / scene->flyPeriod - floorf(t / scene->flyPeriod);
+        path = glm::translate((scene->flyTo - o) * u);
+    }
+    //bob up/down, pitch nose-up while rising, about the body center
+    const glm::mat4 body = aboutPivot(5.0f * cosf(w * t), glm::vec3(0, 0, 1), o + s * glm::vec3(0.05f, 0, 0),
+                                      glm::vec3(0, s * 0.05f * sinf(w * t), 0));
+    const float flap = 12.0f * sinf(w * t);
+    const glm::mat4 local[5] = {
+        glm::mat4(1.0f),                                                                                    // 0 static (unused)
+        glm::mat4(1.0f),                                                                                    // 1 body
+        aboutPivot(18.0f * sinf(w * t - 0.8f), glm::vec3(0, 0, 1), o + s * glm::vec3(-0.42f, -0.30f, 0.0f)), // 2 tail
+        aboutPivot(flap,  glm::vec3(1, 0, 0), o + s * glm::vec3(0.20f, -0.34f,  0.46f)),                    // 3 flipper L
+        aboutPivot(-flap, glm::vec3(1, 0, 0), o + s * glm::vec3(0.20f, -0.34f, -0.46f)),                    // 4 flipper R
+    };
+
+    std::vector<Primitive> posed = swimRestPrims;
+    for (Primitive& prim : posed) {
+        const int group = glm::clamp((int)(prim.pad0 + 0.5f), 0, 4);
+        if (group == 0) {
+            continue; //static primitive inside the animated block
+        }
+        // m_row0 to 2 are the rows of the world to primitive matrix
+        const glm::mat4 restW = glm::transpose(glm::mat4(prim.m_row0, prim.m_row1, prim.m_row2, glm::vec4(0, 0, 0, 1)));
+        const glm::mat4 rows = glm::transpose(restW * glm::inverse(path * body * local[group]));
+        prim.m_row0 = rows[0];
+        prim.m_row1 = rows[1];
+        prim.m_row2 = rows[2];
+    }
+    sdfPruning->setPrimitiveRange(swimFirst, posed);
+}
+
 //moves the animated sphere along a Lissajous path inside the scene bounds -> from lipschitz, and queues its primitive for upload
 void updateAnimation(){
     static double lastTime = glfwGetTime();
@@ -373,11 +438,17 @@ void updateAnimation(){
     const double dt = now - lastTime;
     lastTime = now;
 
-    if (!sdfPruning || scene->animPrimIdx < 0 || !animPlaying) {
+    if (!sdfPruning || !animPlaying || (scene->animPrimIdx < 0 && !scene->swim)) {
         return;
     }
     animTime += dt * animSpeed;
     const float t = (float)animTime;
+
+    if (scene->swim) {
+        updateSwim(t);
+        renderer->resetRenderedFrameCount(); //raygen still accumulates
+        return;
+    }
 
     //point in [-1,1] 3D
     glm::vec3 p = glm::vec3(cosf(t), cosf(t * 0.3f), sinf(t)) * sinf(t * 0.56f + 123.4f);

@@ -1,0 +1,777 @@
+{
+  "aabb_min": [
+    -1.5,
+    -1.5,
+    -1.5
+  ],
+  "aabb_max": [
+    1.5,
+    1.5,
+    1.5
+  ],
+  "nodeType": "binaryOperator",
+  "blendMode": "union",
+  "blendRadius": 0.012,
+  "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0
+  ],
+  "leftChild": {
+    "nodeType": "binaryOperator",
+    "blendMode": "union",
+    "blendRadius": 0.07,
+    "matrix": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    "leftChild": {
+      "nodeType": "binaryOperator",
+      "blendMode": "union",
+      "blendRadius": 0.07,
+      "matrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "leftChild": {
+        "nodeType": "primitive",
+        "matrix": [
+          1.0,
+          0.0,
+          0.0,
+          -0.05,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "primitiveType": "sphere",
+        "round_x": 0.0,
+        "round_y": 0.0,
+        "color": [
+          0.3,
+          0.55,
+          0.92
+        ],
+        "animGroup": 1,
+        "radius": 0.62
+      },
+      "rightChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.07,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.12,
+            0.0,
+            1.0,
+            0.0,
+            0.2,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            0.95,
+            0.92,
+            0.82
+          ],
+          "animGroup": 1,
+          "radius": 0.5
+        },
+        "rightChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            -0.274721,
+            0.961524,
+            0.0,
+            0.173074,
+            -0.932413,
+            -0.266404,
+            0.244203,
+            -0.704083,
+            0.234807,
+            0.067088,
+            0.969724,
+            0.089654
+          ],
+          "primitiveType": "box",
+          "round_x": 0.09,
+          "round_y": 0.09,
+          "color": [
+            0.3,
+            0.55,
+            0.92
+          ],
+          "animGroup": 2,
+          "sides": [
+            0.18,
+            0.6304442251822082,
+            0.18
+          ],
+          "bevel": [
+            0.18,
+            0.18,
+            0.18,
+            0.18
+          ]
+        }
+      }
+    },
+    "rightChild": {
+      "nodeType": "binaryOperator",
+      "blendMode": "union",
+      "blendRadius": 0.07,
+      "matrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "leftChild": {
+        "nodeType": "primitive",
+        "matrix": [
+          -0.274721,
+          0.961524,
+          0.0,
+          0.173074,
+          -0.932413,
+          -0.266404,
+          -0.244203,
+          -0.704083,
+          -0.234807,
+          -0.067088,
+          0.969724,
+          -0.089654
+        ],
+        "primitiveType": "box",
+        "round_x": 0.09,
+        "round_y": 0.09,
+        "color": [
+          0.3,
+          0.55,
+          0.92
+        ],
+        "animGroup": 2,
+        "sides": [
+          0.18,
+          0.6304442251822082,
+          0.18
+        ],
+        "bevel": [
+          0.18,
+          0.18,
+          0.18,
+          0.18
+        ]
+      },
+      "rightChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.07,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            -0.478852,
+            0.877896,
+            0.0,
+            0.394255,
+            -0.585471,
+            -0.319348,
+            0.745145,
+            -0.522134,
+            0.654159,
+            0.356814,
+            0.666903,
+            -0.31629
+          ],
+          "primitiveType": "box",
+          "round_x": 0.095,
+          "round_y": 0.095,
+          "color": [
+            0.3,
+            0.55,
+            0.92
+          ],
+          "animGroup": 3,
+          "sides": [
+            0.19,
+            0.5657658845611186,
+            0.19
+          ],
+          "bevel": [
+            0.19,
+            0.19,
+            0.19,
+            0.19
+          ]
+        },
+        "rightChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            -0.478852,
+            0.877896,
+            0.0,
+            0.394255,
+            -0.585471,
+            -0.319348,
+            -0.745145,
+            -0.522134,
+            -0.654159,
+            -0.356814,
+            0.666903,
+            0.31629
+          ],
+          "primitiveType": "box",
+          "round_x": 0.095,
+          "round_y": 0.095,
+          "color": [
+            0.3,
+            0.55,
+            0.92
+          ],
+          "animGroup": 4,
+          "sides": [
+            0.19,
+            0.5657658845611186,
+            0.19
+          ],
+          "bevel": [
+            0.19,
+            0.19,
+            0.19,
+            0.19
+          ]
+        }
+      }
+    }
+  },
+  "rightChild": {
+    "nodeType": "binaryOperator",
+    "blendMode": "union",
+    "blendRadius": 0.012,
+    "matrix": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    "leftChild": {
+      "nodeType": "binaryOperator",
+      "blendMode": "union",
+      "blendRadius": 0.04,
+      "matrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "leftChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.04,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.05,
+            0.0,
+            1.0,
+            0.0,
+            -0.74,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "primitiveType": "box",
+          "round_x": 0.045,
+          "round_y": 0.045,
+          "color": [
+            0.65,
+            0.88,
+            1.0
+          ],
+          "animGroup": 1,
+          "sides": [
+            0.09,
+            0.37,
+            0.09
+          ],
+          "bevel": [
+            0.09,
+            0.09,
+            0.09,
+            0.09
+          ]
+        },
+        "rightChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.05,
+            0.0,
+            1.0,
+            0.0,
+            -0.98,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            0.65,
+            0.88,
+            1.0
+          ],
+          "animGroup": 1,
+          "radius": 0.09
+        }
+      },
+      "rightChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.04,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.07,
+            0.0,
+            1.0,
+            0.0,
+            -0.93,
+            0.0,
+            0.0,
+            1.0,
+            -0.07
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            0.65,
+            0.88,
+            1.0
+          ],
+          "animGroup": 1,
+          "radius": 0.07
+        },
+        "rightChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.17,
+            0.0,
+            1.0,
+            0.0,
+            -0.93,
+            0.0,
+            0.0,
+            1.0,
+            0.07
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            0.65,
+            0.88,
+            1.0
+          ],
+          "animGroup": 1,
+          "radius": 0.07
+        }
+      }
+    },
+    "rightChild": {
+      "nodeType": "binaryOperator",
+      "blendMode": "union",
+      "blendRadius": 0.015,
+      "matrix": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "leftChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.015,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.455738,
+            0.0,
+            1.0,
+            0.0,
+            0.069555,
+            0.0,
+            0.0,
+            1.0,
+            -0.405738
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            1.0,
+            0.55,
+            0.62
+          ],
+          "animGroup": 1,
+          "radius": 0.07
+        },
+        "rightChild": {
+          "nodeType": "binaryOperator",
+          "blendMode": "union",
+          "blendRadius": 0.015,
+          "matrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          "leftChild": {
+            "nodeType": "primitive",
+            "matrix": [
+              1.0,
+              0.0,
+              0.0,
+              -0.455738,
+              0.0,
+              1.0,
+              0.0,
+              0.069555,
+              0.0,
+              0.0,
+              1.0,
+              0.405738
+            ],
+            "primitiveType": "sphere",
+            "round_x": 0.0,
+            "round_y": 0.0,
+            "color": [
+              1.0,
+              0.55,
+              0.62
+            ],
+            "animGroup": 1,
+            "radius": 0.07
+          },
+          "rightChild": {
+            "nodeType": "primitive",
+            "matrix": [
+              1.0,
+              0.0,
+              0.0,
+              -0.528645,
+              0.0,
+              1.0,
+              0.0,
+              -0.107695,
+              0.0,
+              0.0,
+              1.0,
+              -0.329069
+            ],
+            "primitiveType": "sphere",
+            "round_x": 0.0,
+            "round_y": 0.0,
+            "color": [
+              0.05,
+              0.05,
+              0.07
+            ],
+            "animGroup": 1,
+            "radius": 0.065
+          }
+        }
+      },
+      "rightChild": {
+        "nodeType": "binaryOperator",
+        "blendMode": "union",
+        "blendRadius": 0.015,
+        "matrix": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "leftChild": {
+          "nodeType": "primitive",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            -0.553394,
+            0.0,
+            1.0,
+            0.0,
+            -0.137394,
+            0.0,
+            0.0,
+            1.0,
+            -0.358767
+          ],
+          "primitiveType": "sphere",
+          "round_x": 0.0,
+          "round_y": 0.0,
+          "color": [
+            0.98,
+            0.98,
+            1.0
+          ],
+          "animGroup": 1,
+          "radius": 0.020800000000000003
+        },
+        "rightChild": {
+          "nodeType": "binaryOperator",
+          "blendMode": "union",
+          "blendRadius": 0.015,
+          "matrix": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          "leftChild": {
+            "nodeType": "primitive",
+            "matrix": [
+              1.0,
+              0.0,
+              0.0,
+              -0.528645,
+              0.0,
+              1.0,
+              0.0,
+              -0.107695,
+              0.0,
+              0.0,
+              1.0,
+              0.329069
+            ],
+            "primitiveType": "sphere",
+            "round_x": 0.0,
+            "round_y": 0.0,
+            "color": [
+              0.05,
+              0.05,
+              0.07
+            ],
+            "animGroup": 1,
+            "radius": 0.065
+          },
+          "rightChild": {
+            "nodeType": "primitive",
+            "matrix": [
+              1.0,
+              0.0,
+              0.0,
+              -0.553394,
+              0.0,
+              1.0,
+              0.0,
+              -0.137394,
+              0.0,
+              0.0,
+              1.0,
+              0.29937
+            ],
+            "primitiveType": "sphere",
+            "round_x": 0.0,
+            "round_y": 0.0,
+            "color": [
+              0.98,
+              0.98,
+              1.0
+            ],
+            "animGroup": 1,
+            "radius": 0.020800000000000003
+          }
+        }
+      }
+    }
+  }
+}

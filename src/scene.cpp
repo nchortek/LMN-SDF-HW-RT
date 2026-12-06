@@ -139,6 +139,23 @@ void Scene::loadFromJSON(const std::string& jsonName)
 
             nodeCount = (int)localCSGNodes.size();
 
+            swim = sdfData.contains("SWIM") && sdfData["SWIM"].get<bool>();
+            if (sdfData.contains("SWIM_SCALE")) {
+                swimScale = sdfData["SWIM_SCALE"].get<float>();
+            }
+            if (sdfData.contains("SWIM_ORIGIN")) {
+                const auto& o = sdfData["SWIM_ORIGIN"];
+                swimOrigin = glm::vec3(o[0].get<float>(), o[1].get<float>(), o[2].get<float>());
+            }
+            if (sdfData.contains("FLY_TO")) {
+                const auto& f = sdfData["FLY_TO"];
+                fly = true;
+                flyTo = glm::vec3(f[0].get<float>(), f[1].get<float>(), f[2].get<float>());
+            }
+            if (sdfData.contains("FLY_PERIOD")) {
+                flyPeriod = sdfData["FLY_PERIOD"].get<float>();
+            }
+
             hasCsg = true;
 
             std::cout << "CSG nodes: " << nodeCount << std::endl;
