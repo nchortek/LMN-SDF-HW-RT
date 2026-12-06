@@ -379,14 +379,27 @@ void throwProjectile() {
     const Camera& cam = renderState->camera;
     const float r = shapeBoundingRadius(throwSize);
 
+    //shoot primitive in whichever direction the mouse is pointing
+    double mx, my;
+    int winW, winH;
+    glfwGetCursorPos(window, &mx, &my);
+    glfwGetWindowSize(window, &winW, &winH);
+    if (winW <= 0 || winH <= 0) {
+        return;
+    }
+    const float px = (float)mx * cam.resolution.x /winW;
+    const float py = (float)my * cam.resolution.y /winH;
+
+    const glm::vec3 dir = glm::normalize(cam.view + cam.right * cam.pixelLength.x * (px - 0.5f * cam.resolution.x) - cam.up * cam.pixelLength.y * (py - 0.5f * cam.resolution.y));
+
     float tEnter, tExit;
-    if (!rayAabb(cam.position, cam.view, sdfPruning->getAabbMin(), sdfPruning->getAabbMax(), tEnter, tExit)) {
+    if (!rayAabb(cam.position, dir, sdfPruning->getAabbMin(), sdfPruning->getAabbMax(), tEnter, tExit)) {
         return; // looking away from the scene: nothing to throw at
     }
 
-     const float t = std::max(tEnter + r, r + 0.25f * throwSize);
-    const glm::vec3 pos = cam.position + cam.view * t;
-    const glm::vec3 vel = cam.view * throwSpeed; // straight line along the view direction
+    const float t = std::max(tEnter + r, r + 0.25f * throwSize);
+    const glm::vec3 pos = cam.position + dir * t;
+    const glm::vec3 vel = dir * throwSpeed; // straight line along the view direction
     launchNextSlot(pos, vel, true);
 }
 
