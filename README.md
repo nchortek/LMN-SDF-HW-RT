@@ -1,13 +1,208 @@
-Vulkan Path Tracer
+CSG to Hardware RT: Real-Time SDF Ray Tracing
 ================
 
-**University of Pennsylvania, CIS 565: GPU Programming and Architecture, Project 3**
+**University of Pennsylvania, CIS 565: GPU Programming and Architecture, Final Project**
 
 * Nathan Chortek
   * [LinkedIn](https://www.linkedin.com/in/nathan-chortek/), [personal website](https://www.nathanchortek.com/)
+* Luke Kwon
+  * [LinkedIn](https://www.linkedin.com/in/hyukchekwon/), [personal website](https://luke-kwon.com/)
+* Mark Melkumyan
+  * [LinkedIn](https://www.linkedin.com/in/mark-melkumyan/), [personal website](https://www.marklikes.art/)
 * Tested on: Windows 11, AMD Ryzen AI 9 HX 370, NVIDIA GeForce RTX 5090 Laptop GPU
 
-<img src="img/cover.png">
+<img src="img/cover_path_traced.png">
+
+## Overview
+
+Dynamically changing SDFs are commonly represented as a CSG (a tree containing SDF primitives combined with boolean operators).
+
+Rendering such SDFs poses a couple problems:
+- It can be slow (most methods use sphere tracing, which requires repeatedly stepping along a ray, sampling the CSG at each step)
+- It can be challenging to combine with common triangle-mesh rendering methods (rasterization, HW RT)
+
+Sphere Tracing, Complex SDF Scene (Inigo Quilez), CSG
+
+<img src="img/overview_sphere_tracing.png" height="200"> <img src="img/overview_complex_sdf.png" height="200"> <img src="img/overview_csg_tree.png" height="200">
+
+Recent research papers have targeted these problems separately:
+
+**Lipschitz Pruning** --> Divides 3D space into a voxel grid, with each voxel storing a "pruned" subset of the CSG. This improves sphere tracers by accelerating sampling times, because a ray only needs to traverse the pruned subset stored in a given voxel rather than traversing the full CSG in order to obtain a sample.
+
+**Söderlund et al. 2022, 2023** --> Divides 3D space into a voxel grid, with each voxel storing SDF samples at each of its corners. Within a given voxel these corner samples can be used to solve for ray-surface intersections. The voxel grid is further divided into a sparse brick set (SBS), where each brick is an 8x8x8 grid of voxels. The bounding boxes of these bricks can then be computed, allowing bricks to act as primitives for HW RT acceleration structures. This is fast to trace and straightforward to combine with triangle meshes in a single scene, but editing the SDFs in the scene is difficult (unlike with CSGs).
+
+Our project combines these papers into a single system:
+
+SDFs are represented as CSGs, which we then prune to accelerate sampling (using the Lipschitz method/source code). We then add a brick bake compute pass, where we sample the pruned CSG grid in order to construct the sparse brick set from Söderlund et al., allowing us to use HW RT for rendering.
+
+The payoff is a renderer that can render dynamically changing SDFs using HW RT, which means compatibility with triangle meshes and efficient scaling with increasing samples per pixel.
+
+## Background
+
+### Pruning Trees
+
+**Paper:** Lipschitz Pruning (Barbier et al. 2025)
+
+**Relevant data structures:** Constructive Solid Geometry (CSG)
+
+**Problem:** In normal sphere tracing, EACH ray samples ALL parts of the SDF.
+
+**Solution:** Create a pruned tree where each ray only samples a local neighborhood of the SDF.
+
+Input Smooth CSG Tree vs. Pruned Tree (figure from Barbier et al. 2025)
+
+<img src="img/background_pruned_csg.png" width="400">
+
+### Brick Sets
+
+**Papers:** Ray Tracing of Signed Distance Function Grids (Hansson Söderlund et al. 2022), Tight Bounding Boxes for Voxels and Bricks in a Signed Distance Field Ray Tracer (Hansson-Söderlund & Akenine-Möller 2023)
+
+**Relevant data structures:** Voxels --> Brick --> Sparse Brick Set
+- Voxel: samples the SDF 8 times (once per corner)
+- Brick: 8x8x8 voxel groups
+- SBS: group of bricks; skip empty regions
+
+**Problem:** SDFs aren't compatible with hardware RT cores.
+
+**Solution:** Bake the SDF into voxels, group voxels into bricks, pass the bricks' bounding boxes to a BLAS. Similar to marching cubes, but NOT using meshes.
+
+A Voxel's 8 Corner Samples and the Surface They Define (figure from Hansson Söderlund et al. 2022)
+
+<img src="img/background_voxel_samples.png" width="400">
+
+## Pipeline
+
+Every frame, the whole pruning chain runs before tracing, so the renderer always reflects the current state of the CSG:
+
+**CSG --> Prune --> Brick Bake (w/ Tight AABBs) --> BLAS/TLAS Rebuild --> Trace**
+
+### Prune
+
+The CSG tree is uploaded to the GPU, and the pruning compute shaders (ported from the Lipschitz Pruning source code) divide the scene's domain into a grid of cells, storing a local (pruned) CSG tree for each one. Sampling the SDF at a point then only evaluates the few nodes that are active in that point's cell.
+
+### Brick Bake
+
+A compute shader samples the pruned CSG at the corner of every voxel and saves the results in groups of bricks. Because it samples the pruned trees instead of the full CSG, baking is fast. Brick data never leaves the GPU: the bake writes the brick buffer and AABB buffer that the acceleration structures are built from, along with a brick count.
+
+**Tight AABBs.** Each brick's bounding box is shrunk down to where the surface actually is, and bricks whose samples all have the same sign (so contain no surface) are deleted. Fewer, tighter boxes means fewer intersection shader invocations per ray.
+
+Brick AABBs (left) vs. Tight AABBs (right)
+
+<img src="img/tight_aabbs_before.png" width="49%"> <img src="img/tight_aabbs_after.png" width="49%">
+
+### Acceleration Structures
+
+The bricks' AABBs become the primitives of a single procedural BLAS, so each brick is one primitive. That BLAS and one BLAS per triangle mesh are instanced in a single TLAS, so SDF bricks and triangle meshes are traced together in the same scene. Both are rebuilt every frame to follow the newly baked bricks.
+
+### Trace
+
+**Ray-surface intersections (Söderlund et al. 2022).** When a ray hits a brick's AABB, the intersection shader walks the voxels the ray passes through using a 3D DDA. Using a voxel's 8 corner samples, we can determine if the ray intersects the surface in that voxel, and where: along the ray, the trilinearly interpolated SDF is a cubic, and its first root inside the voxel is the hit point.
+
+**Solid face test.** When the surface lies exactly on a voxel boundary, floating-point imprecision can cause the root search to miss the hit. If a ray was outside the surface just before entering a voxel, but is inside the surface at the point where it enters, then it crossed the surface exactly at the shared voxel face, and we report a hit there. The test can be toggled from the GUI.
+
+Without the Solid Face Test (left) vs. With (right)
+
+<img src="img/solid_face_off.png" width="49%"> <img src="img/solid_face_on.png" width="49%">
+
+### Surface Properties via CSG
+
+Once a hit is found, the closest-hit shader evaluates the CSG near the hit point to shade it:
+
+- **Albedo** is computed as a blend of the colors of the CSG primitives near the hit.
+- **Continuous normals** are computed as the surface gradient using the finite difference method. Normals computed from a voxel's samples alone are only continuous within that voxel, which makes shading look faceted up close; sampling the pruned CSG directly removes those seams.
+
+Normals From Voxel Samples (left) vs. Albedo and Continuous Normals via CSG (right)
+
+<img src="img/normals_discontinuous.png" height="260"> <img src="img/normals_continuous.png" height="260">
+
+## Features
+
+### Animated Scenes
+
+Because the full pruning chain (prune --> bake --> acceleration structures) runs every frame, CSG scenes can change at runtime. The animated scenes (e.g. `scenes/sdf_monument_animated.json`) add a sphere that moves along a path through the scene and is smoothly unioned with the rest of the CSG.
+
+Animated Monument, Pruned and Baked Every Frame
+
+<img src="img/animated_scene.gif">
+
+### Render Modes
+
+There are two render modes, selectable from the GUI:
+
+- **Path Tracer** (slow, realistic): full global illumination with a fixed sample budget per frame, set by the "Samples / pixel" slider. Indirect lighting and soft shadows come for free.
+- **Direct Lighting** (fast, less realistic): one primary ray and one shadow ray toward the sun per pixel (SDF scenes are lit by a sun and sky light), with optional **ambient occlusion**, which fakes realistic contact shadows using a fixed number of secondary rays ("AO Samples" slider) within a short radius ("AO Radius" slider).
+
+Path Traced
+
+<img src="img/path_traced.png">
+
+Direct Lighting, AO Disabled (left) vs. AO Enabled (right)
+
+<img src="img/ao_disabled.png" width="49%"> <img src="img/ao_enabled.png" width="49%">
+
+### Debug Views
+
+- **Brick AABB overlay:** a separate rasterization pass draws every brick's bounding box as a wireframe, color coded by height, with sliders to limit rendering along the y axis and isolate individual layers.
+- **Debug colors** for all data structures: pruning cell, brick and voxel IDs.
+
+Brick AABB Overlay
+
+<img src="img/debug_brick_overlay.gif">
+
+Brick, Pruning Cell and Voxel ID Debug Views
+
+<img src="img/debug_ids_1.png" width="32%"> <img src="img/debug_ids_2.png" width="32%"> <img src="img/debug_ids_3.png" width="32%">
+
+### GPU Timers
+
+Every stage of the frame is timed on the GPU with timestamp queries and shown in the GUI as a running average: Frame, Prune, Bake, SDF BLAS, TLAS and Trace.
+
+### Sphere Tracer Baseline
+
+For comparison, the renderer can swap its brick intersection shader for a sphere tracer from the Lipschitz Pruning source code (Barbier et al. 2025). The baseline traces the same pruned CSG, but against a single AABB covering the whole domain, so no bricks are baked. It is enabled at compile time by setting `kSphereTraceBaseline` to `true` in `src/vk/pipeline.h`.
+
+## Performance Analysis
+
+All measurements use the animated Monument scene at 1920x1080, in a Release build with validation layers disabled. For each setting, 30 warmup frames are dropped, then each GPU timer is averaged over 300 frames. The animation restarts for each setting and advances by a fixed time step per frame, so every setting renders the same sequence of frames.
+
+- **Ours:** brick intersection shader (Söderlund et al. 2022) on the baked sparse brick set
+- **Baseline:** sphere tracer from the Lipschitz Pruning repo (Barbier et al. 2025) on the same pruned CSG
+
+Render modes:
+- **Direct Lighting w/ AO:** 1 primary ray + 1 shadow ray + N AO rays per pixel, sweeping N ("AO Samples") from 1 to 16
+- **Path Traced:** up to 8 bounces per sample, sweeping samples per pixel from 1 to 16
+
+### Trace Time
+
+<img src="img/perf_trace_direct_ao.png">
+
+<img src="img/perf_trace_path_tracer.png">
+
+| Trace time (ms) | Ours | Baseline | Speedup |
+| --- | --- | --- | --- |
+| Direct Lighting w/ AO, 1 sample | 0.40 | 2.45 | 6.1x |
+| Direct Lighting w/ AO, 16 samples | 1.65 | 12.45 | 7.5x |
+| Path Traced, 1 spp | 2.19 | 15.60 | 7.1x |
+| Path Traced, 16 spp | 36.64 | 206.47 | 5.6x |
+
+Ours is faster at every setting in both render modes. Both scale linearly with the number of samples, but each additional sample costs far less with bricks: about 0.08 ms vs 0.67 ms per AO sample, and about 2.3 ms vs 12.7 ms per path traced sample. The speedup ratio stays roughly constant (about 6-8x), so the absolute time saved grows with every sample. This is the scaling we hoped HW RT would buy us: the sphere tracer pays for many SDF samples along every ray, while bricks let the RT cores skip empty space and only evaluate the voxels a ray actually passes through.
+
+### Frame Time
+
+<img src="img/perf_frame_direct_ao.png">
+
+<img src="img/perf_frame_path_tracer.png">
+
+Frame time includes the work both versions share every frame, most of all the prune, which takes about 16-20 ms per frame on this scene regardless of render mode or sample count. Ours also pays for the brick bake (about 1.5-1.8 ms) and a larger BLAS build (about 0.3-0.4 ms vs 0.15 ms) that the baseline skips. In the direct lighting mode at low AO sample counts, where tracing is cheap, these costs make the two versions close. As soon as tracing dominates, the faster trace wins out: at 16 spp, a path traced frame takes 58.7 ms with bricks vs 222.6 ms with the baseline.
+
+| Per-frame cost (ms) | Ours | Baseline |
+| --- | --- | --- |
+| Prune | 16-20 | 16-20 |
+| Brick Bake | 1.5-1.8 | 0 |
+| SDF BLAS | 0.3-0.4 | 0.15 |
+| TLAS | 0.03 | 0.03 |
+
+The prune is now the largest single cost per frame, so it is the first place to look for further optimization (e.g. only re-pruning the parts of the grid that an animated primitive passes through).
 
 ## Build Instructions
 
@@ -19,217 +214,67 @@ Vulkan Path Tracer
 
 All other dependencies are vendored in `external/` (versions in `external/VERSIONS.md`): volk, vk-bootstrap, Vulkan Memory Allocator, Dear ImGui, GLFW, GLM, nlohmann/json and stb.
 
-### CMake changes
-
-- CUDA is removed entirely; the project is plain C/C++17 and links against the vendored libraries above.
-- Vulkan is loaded at runtime through volk, so only the Vulkan headers are needed at build time.
-- Shaders in `shaders/` are compiled from GLSL to SPIR-V by `glslc` as part of the build. Include dependencies are tracked, so editing a shared `.glsl` file or `src/gpu/shared.h` recompiles every shader that uses it. The output directory is compiled into the executable, so shaders are found regardless of working directory.
-- The Visual Studio debugger is preconfigured to run from the repository root with `scenes/cornellGlassSphere.json` as the default scene.
-
 ### Building and running
 
     cmake -B build
     cmake --build build --config Release
 
-The scene file is the program's only argument. To change it in Visual Studio, open the project's 
-**Properties --> Configuration Properties --> Debugging** and edit **Command Arguments** (e.g. 
-`scenes/funhouseClosed.json`). Alternatively, run the executable from the repository root:
+The scene file is the program's only argument. To change it in Visual Studio, open the project's
+**Properties --> Configuration Properties --> Debugging** and edit **Command Arguments** (e.g.
+`scenes/sdf_monument_animated.json`). Alternatively, run the executable from the repository root:
 
-    build\bin\Release\cis565_path_tracer.exe scenes\crystalTable.json
+    build\bin\Release\cis565_path_tracer.exe scenes\sdf_monument_animated.json
 
-## Features Implemented
+### Scenes
 
-### Vulkan Hardware-Accelerated Ray Tracing (RT)
+SDF scenes add an `SDF` block to the scene file, pointing at a CSG tree in `scenes/csg/`:
 
-The path tracer is built on the Vulkan ray tracing pipeline rather than CUDA kernels, so ray-scene 
-intersection runs on the GPU's dedicated ray tracing hardware.
+    "SDF":
+    {
+        "CSG": "csg/monument.json",
+        "BRICKS": "monument.bricks",
+        "MATERIAL": "sdf_white",
+        "ANIMATE": true
+    }
 
-**Acceleration structures.** Each unique mesh gets one bottom-level acceleration structure (BLAS) 
-holding its triangles. A single top-level acceleration structure (TLAS) holds one instance per scene 
-object, each pairing a BLAS with that object's transform. Objects that share a mesh share a BLAS, 
-and each instance carries an index into a geometry table so that they can still use different materials.
+`ANIMATE` adds the moving sphere to the CSG. Without a `CSG` entry, prebaked bricks are loaded from the `.bricks` file instead, and no pruning or baking runs.
 
-**Shaders.** The pipeline has three shaders, each with one record in the shader binding table (SBT), 
-which is how the pipeline finds the shader to run for a given ray:
+Included SDF scenes: `sdf_monument.json`, `sdf_monument_animated.json`, `sdf_test_anim.json`, `sdf_test_union_smooth.json`, `sdf_test_union_hard.json`, `sdf_test_inter.json` and `sdf_test_sub.json`.
 
-- **Raygen** runs once per pixel and owns the entire path: it generates the camera ray, runs the integrator loop, accumulates the result, and writes the tone-mapped display image. Bounces are iterated in a loop, so the pipeline's recursion depth is 1.
-- **Closest hit** does no shading. It fetches the hit triangle's vertices, interpolates position, normals and UVs, and returns them with the material index in the ray payload.
-- **Miss** marks the payload as a miss. Shadow rays skip the closest-hit shader and stop at the first hit, so for them this is the only shader that runs.
+### Controls
 
-**Reducing per-frame overhead.** Everything that changes per frame (e.g. camera, frame count, max depth, 
-feature flags) is passed as an 80-byte push constant block, so no uniform buffers or descriptor sets 
-are updated between frames. Scene data (e.g. vertices, indices, geometry table, materials, lights) is reached 
-through buffer device addresses: the push constants carry one 64-bit address of a small buffer that 
-holds the addresses of the rest. The descriptor set contains only the TLAS and the two output images.
-
-**Performance impact.** Hardware traversal replaces a brute-force intersection test against every object 
-with a driver-built BVH, so cost grows roughly logarithmically with triangle count. Because each path runs 
-to completion inside one raygen invocation, there is no path state to store between bounces and no stream 
-compaction or material sorting pass. At 1920x1080 with a maximum depth of 16, the test scenes run between 
-114 and 713 FPS (one sample per pixel per frame).
-
-**Compared to a CPU implementation.** Path tracing benefits heavily from the GPU: every pixel's path is 
-independent, and a 1080p frame is about two million of them. A CPU would trace them on a few dozen threads 
-with software BVH traversal, while the GPU runs them in parallel with traversal and triangle intersection 
-handled by hardware built for that purpose.
-
-**Future optimization.** After the first bounce, neighboring pixels hit different materials and take different 
-branches, which hurts GPU efficiency. Shader execution reordering (SER) would help address this by letting raygen 
-regroup rays by a hint, such as material type, before shading. The application already detects and enables 
-`VK_NV_ray_tracing_invocation_reorder` when the device supports it, but the shaders do not utilize it yet.
-
-### Refraction & Dielectric Materials
-
-Cornell Box (Open) w/ Diffuse Materials, 5000 Iterations, Max Depth 16
-
-<img src="img/cornellOpen.png">
-
-Cornell Box (Open) w/ Glass Sphere and Mirror Wall, 5000 Iterations, Max Depth 16
-
-<img src="img/cornellGlassSphereOpen.png">
-
-Glass is modeled as a combination of perfect specular reflection and perfect specular transmission. At each hit, 
-one of the two is chosen with equal probability and its contribution is doubled to compensate. The result is weighted 
-by the Fresnel reflectance for dielectrics, so glass reflects more at grazing angles and transmits more when viewed 
-head-on.
-
-Transmitted rays are bent according to Snell's law using the material's index of refraction, which is set per material 
-in the scene file. Whether a ray is entering or leaving the object is determined from which side of the surface it arrives 
-on, and total internal reflection is handled when a ray inside the glass cannot exit. The material's color tints the light 
-passing through, which produces the colored glass in the Funhouse and Crystal Table scenes.
-
-### Physically-Based Depth-of-Field (DOF)
-
-Funhouse (Open) w/o DOF, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseOpen.png">
-
-Funhouse (Open) w/ DOF, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseOpenDOF.png">
-
-Depth of field uses a thin-lens camera model in place of the default pinhole. For each camera ray, the point where the 
-pinhole ray crosses the focal plane is computed first. The ray origin is then moved to a random point on a circular lens, 
-and the ray is re-aimed at that focal point.
-
-Objects at the focal distance stay sharp because every lens sample converges on the same point, while objects nearer or 
-farther are blurred in proportion to their distance from the focal plane. Averaging over many iterations produces the 
-smooth blur shown above. The lens radius and focal distance are constants in the raygen shader, and the effect can be 
-toggled at runtime from the GUI.
-
-### Direct Lighting & Multiple Importance Sampling (MIS)
-
-Crystal Table (Open), Naive Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/crystalTableOpenNaive.png">
-
-Crystal Table (Open), MIS Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/crystalTableOpenMIS.png">
-
-Crystal Table (Closed), Naive Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/crystalTableClosedNaive.png">
-
-Crystal Table (Closed), MIS Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/crystalTableClosedMIS.png">
-
-Funhouse (Open), Naive Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseOpenNaive.png">
-
-Funhouse (Open), MIS Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseOpenMIS.png">
-
-Funhouse (Closed), Naive Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseClosedNaive.png">
-
-Funhouse (Closed), MIS Integration, 5000 Iterations, Max Depth 16
-
-<img src="img/funhouseClosedMIS.png">
-
-**Direct light sampling.** In naive path tracing, a path contributes light only if it happens to hit an emitter before 
-it terminates. Most paths do not (especially when lights are small) so most samples are black which produces a noisy image. 
-Direct light sampling fixes this by deliberately connecting to a light at every non-specular bounce: it picks a point 
-on a random light, traces a shadow ray to check visibility, and adds that light's contribution to the current bounce.
-
-**Choosing a light sample.** At load time, every triangle of every emissive object is collected into a list with its 
-world-space area, along with a cumulative distribution function (CDF) over those areas. To sample, a uniformly random 
-number is binary-searched against the CDF, which selects a triangle with probability proportional to its area, and a 
-uniformly random point is then chosen on that triangle. Together this samples all emissive surface area uniformly. 
-The corresponding probability density function (PDF) is one over the total light area, converted to solid angle using 
-the distance to the light and the angle at which the light faces the surface.
-
-**Multiple importance sampling.** Light sampling and BSDF sampling each perform poorly in different situations. Light 
-sampling works well for small lights on diffuse surfaces but poorly when a light is large or close. BSDF sampling is the 
-opposite, and for purely specular surfaces it is the only option. Rather than picking one, MIS uses both at every bounce 
-and  weights each by the power heuristic, which favors whichever strategy was more likely to produce that direction. This 
-keeps the strengths of both sampling methods without counting any light twice. After a specular bounce, light sampling is 
-not possible, so emitted light is counted in full.
-
-**Open vs. closed scenes.** MIS reduces noise in every scene, but the improvement over naive is largest in the open 
-scenes. There, most naive paths escape the scene after a bounce or two without reaching a light, so nearly all of the 
-image's energy comes from a small fraction of samples. MIS recovers a lighting contribution at every diffuse bounce 
-regardless of where the path goes next. In the closed scenes, paths cannot escape and keep bouncing until they hit a 
-light or reach the maximum depth, so naive paths find a light far more often and start from a lower noise level. MIS 
-still helps in such cases, but there is less to gain.
-
-## Performance Analysis
-
-### MIS vs. Naive Path Tracing
-
-<img src="img/openClosedFPS.png">
-
-| Scene | Naive FPS | MIS FPS |
-| --- | --- | --- |
-| Crystal Table (Open) | 713.1 | 362.6 |
-| Crystal Table (Closed) | 303.4 | 114.2 |
-| Funhouse (Open) | 317.6 | 183.7 |
-| Funhouse (Closed) | 199.3 | 127.1 |
-
-Frame time is largely driven by the number of rays traced per path, and two factors change that number:
-
-**Open vs. closed.** In an open scene, a ray that does not intersect any geometry immediately terminates its path. 
-In a closed scene, every ray is guaranteed to intersect some geometry, so their paths continue until they hit a 
-light or reach the maximum depth of 16. Closing the scene makes every configuration slower, because there are more 
-rays being traced per path. The effect is strongest in the Crystal Table scene (2.4x slower for Naive, 3.2x for MIS), 
-because its open version is only a floor and one wall, and most paths exit the scene almost immediately. The Funhouse 
-scene is a corridor that is open at just one end, so its paths were already long, and closing it costs less (1.6x for 
-Naive, 1.4x for MIS).
-
-**Naive vs. MIS.** MIS traces an additional shadow ray at every non-specular bounce and evaluates the BSDF a second 
-time, so it runs at roughly 40-65% of the naive frame rate. The penalty is largest in the closed Crystal Table scene, 
-where the added walls are all diffuse and nearly every bounce triggers a shadow ray. It is smaller in the Funhouse scene, 
-where the many of the materials are purely specular and therefore skip light sampling. Overall, MIS is slower per frame, 
-but each frame carries far less noise, so it reaches a cleaner image in fewer iterations.
+- **Left mouse:** orbit
+- **Right mouse:** pan
+- **Middle mouse:** move along the ground plane
+- **Scroll:** zoom
+- **Space:** re-center the camera
+- **S:** toggle the GUI
 
 ## References
 
-### Articles
+### Papers
 
-https://www.willusher.io/graphics/2019/11/20/the-sbt-three-ways/
+Barbier, W., et al. 2025. Lipschitz Pruning: Hierarchical Simplification of Primitive-Based SDFs. [Link](https://wbrbr.org/publications/LipschitzPruning/)
 
-https://developer.nvidia.com/blog/vulkan-raytracing/
+Hansson Söderlund, H., Evans, A., Akenine-Möller, T. 2022. Ray Tracing of Signed Distance Function Grids. *Journal of Computer Graphics Techniques*. [Link](https://research.nvidia.com/publication/2022-09_ray-tracing-signed-distance-function-grids)
 
-### Tutorials
+Hansson-Söderlund, H., Akenine-Möller, T. 2023. Tight Bounding Boxes for Voxels and Bricks in a Signed Distance Field Ray Tracer. [Link](https://research.nvidia.com/publication/2023-05_tight-bounding-boxes-voxels-and-bricks-signed-distance-field-ray-tracer)
 
-https://vulkan-tutorial.com/
+### Source Code
 
-https://nvpro-samples.github.io/vk_raytracing_tutorial_KHR/tutorial/
+Lipschitz Pruning source code (pruning compute shaders, CSG evaluation and the sphere tracer baseline). [Link](https://github.com/wbrbr/LipschitzPruning)
+
+### Images
+
+Complex SDF scene ("Snail") by Inigo Quilez. [Link](https://www.shadertoy.com/view/ld3Gz2)
+
+CSG tree diagram. [Link](https://en.wikipedia.org/wiki/Constructive_solid_geometry)
+
+Sphere tracing diagram. [Link](https://www.researchgate.net/figure/The-sphere-tracing-algorithm-takes-distance-sized-steps-along-the-ray-These-distance_fig1_348518012)
+
+Pruned CSG tree figure from Barbier et al. 2025, voxel sample figure from Hansson Söderlund et al. 2022.
 
 ### Other CIS Courses
-
-#### CIS 5660 Procedural Graphics
-
-cube.h, icosphere.h - Primitive mesh generators adapted from *HW 0: Intro to Javascript and WebGL*
-
-(Note: I used Claude to convert these files from Typescript to C++ for use as meshes in my scene.)
-
-https://github.com/nchortek/hw00-intro-base/blob/main/src/geometry/Cube.ts
-https://github.com/nchortek/hw00-intro-base/blob/main/src/geometry/Icosphere.ts
 
 #### CIS 5610 Advanced Rendering
 
