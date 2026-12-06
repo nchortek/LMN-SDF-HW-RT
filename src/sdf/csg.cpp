@@ -15,22 +15,49 @@
 #include <cstdio>
 #include <cassert>
 
-
+// Save binary operation into a single 32 bit unsigned int
+// Layout: 
+// [31 ... 3] = k
+// [2, 1] = op
+// [0] = sign
 BinaryOp::BinaryOp(float k, bool sign, unsigned int op) {
+    // sign -> bit [0]
     uint32_t x = (uint32_t)sign;
-    op &= 3u;
-    x |= (op << 1);
+    
+    // Op -> bits [2, 1]
+    op &= 3u; // 2 bits
+    x |= (op << 1); // Move to bits [1, 2]
 
+    // k -> bits [31 ... 3]
     uint32_t k_bits;
-
     static_assert(sizeof(float) == sizeof(uint32_t));
     memcpy(&k_bits, &k, sizeof(float));
 
-    // clear lower 3 bits
-    k_bits &= ~7u;
+    k_bits &= ~7u; // Mask out lower 3 bits (111)
     x |= k_bits;
 
+    // Save to this struct
     blend_factor_and_sign = x;
+}
+
+// Extract k from the packed uint32_t
+float BinaryOp::getK() const {
+    uint32_t k_bits = blend_factor_and_sign & (~7u);
+    float k;
+    memcpy(&k, &k_bits, sizeof(float));
+    return k;
+}
+
+// Extract op from the packed uint32_t
+uint32_t BinaryOp::getOp() const {
+    // Shift right 1 (remove sign) then grab the lower 2 bits (op)
+    return (blend_factor_and_sign >> 1) & 3u;
+}
+
+// Extract sign from the packed uint32_t
+bool BinaryOp::getSign() const {
+    // Grab lowest bit and convert to bool
+    return (blend_factor_and_sign & 1u) != 0;
 }
 
 void load_json(const char *path, std::vector<CSGNode> &nodes, glm::vec3& aabb_min, glm::vec3& aabb_max) {
@@ -296,4 +323,103 @@ int load_csg_scene(const std::string& path, std::vector<CSGNode>& nodes, glm::ve
 
     int root_idx = 0;
     return root_idx;
+}
+
+int appendShapes(std::vector<CSGNode>& nodes, int rootIdx, const std::vector<Primitive>& shapes) {
+    int currentIdx = rootIdx;
+    for (const Primitive& shape : shapes) {
+        // Create a new node for the shape
+        CSGNode newNode{};
+        newNode.type = NODETYPE_PRIMITIVE;
+        newNode.primitive = shape;
+        newNode.left = -1;
+        newNode.right = -1;
+        newNode.sign = true;
+        nodes.push_back(newNode);
+        int newNodeIdx = int(nodes.size() - 1);
+
+        // Create op node
+        CSGNode binaryNode{};
+        binaryNode.type = NODETYPE_BINARY;
+        binaryNode.left = currentIdx;
+        binaryNode.right = newNodeIdx;
+        binaryNode.sign = true;
+        binaryNode.binary_op = BinaryOp(0.0f, true, OP_UNION);
+        nodes.push_back(binaryNode);
+        currentIdx = int(nodes.size() - 1);
+    }
+
+    return currentIdx;
+}
+
+// Grab the GPU indices of the CPU nodes we add in appendShapes
+std::vector<ThrowShape> findShapes(const std::vector<GPUNode>& gpuNodes, int numSlots, int nodesAfter) {
+    assert(int(gpuNodes.size()) >= 2 * numSlots + nodesAfter);
+
+    int slotsStart = (int)gpuNodes.size() - nodesAfter - 2 * numSlots;
+    std::vector<ThrowShape> slots;
+    slots.reserve(numSlots);
+
+    for (int i=0; i<numSlots; ++i) {
+        const int primNodeIdx = slotsStart + 2*i;
+        GPUNode primNode = gpuNodes[primNodeIdx];
+        assert(primNode.type == NODETYPE_PRIMITIVE);
+        GPUNode opNode = gpuNodes[primNodeIdx + 1];
+        assert(opNode.type == NODETYPE_BINARY);
+
+        slots.push_back({ primNode.idx_in_type, opNode.idx_in_type, primNodeIdx });
+    }
+
+    assert (int(slots.size()) == numSlots);
+
+    return slots;
+}
+
+static int pushPrimNode(std::vector<CSGNode>& nodes, const Primitive& prim) {
+    CSGNode node{};
+    node.type = NODETYPE_PRIMITIVE;
+    node.primitive = prim;
+    node.left = node.right = -1;
+    node.sign = true;
+    nodes.push_back(node);
+    return (int)nodes.size() - 1;
+}
+
+static int pushHardUnionNode(std::vector<CSGNode>& nodes, int left, int right) {
+    CSGNode node{};
+    node.type = NODETYPE_BINARY;
+    node.left = left;
+    node.right = right;
+    node.sign = true;
+    node.binary_op = BinaryOp(0.0f, true, OP_UNION);
+    nodes.push_back(node);
+    return (int)nodes.size() - 1;
+}
+
+int appendShapeGroup(std::vector<CSGNode>& nodes, int leftIdx, const std::vector<Primitive>& shapes) {
+    assert(!shapes.empty());
+
+    int groupIdx = pushPrimNode(nodes, shapes[0]);
+    for (size_t i = 1; i < shapes.size(); i++) {
+        const int primIdx = pushPrimNode(nodes, shapes[i]);
+        groupIdx = pushHardUnionNode(nodes, groupIdx, primIdx);
+    }
+
+    return pushHardUnionNode(nodes, leftIdx, groupIdx);
+}
+
+int findShapeGroup(const std::vector<GPUNode>& gpuNodes, std::vector<ThrowShape>& slots, int nodesAfter) {
+    const int n = (int)slots.size();
+    assert(int(gpuNodes.size()) >= 2 * n + nodesAfter);
+
+    const int base = (int)gpuNodes.size() - nodesAfter - 2 * n;
+    for (int i = 0; i < n; i++) {
+        const int nodeIdx = (i == 0) ? base : base + 2 * i - 1;
+        assert(gpuNodes[nodeIdx].type == NODETYPE_PRIMITIVE);
+        slots[i].groupPrimIdx = gpuNodes[nodeIdx].idx_in_type;
+    }
+
+    const GPUNode& rootOp = gpuNodes[base + 2 * n - 1];
+    assert(rootOp.type == NODETYPE_BINARY);
+    return rootOp.idx_in_type;
 }

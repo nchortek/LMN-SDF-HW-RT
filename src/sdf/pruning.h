@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <tuple>
 
 class VulkanContext;
 class Scene;
@@ -80,10 +81,18 @@ public:
     bool runPruning();
     void recordPruning(VkCommandBuffer cmd);
 
-    void setAnimatedPrimitive(uint32_t idx, const Primitive& prim);
+    void queueAnimatedPrimitive(uint32_t idx, const Primitive& prim);
     bool hasPendingPrimitive() const {
-        return m_hasPendingPrim;
+        return !m_pendingPrim.empty();
     }
+
+    void setBinaryOps(const std::vector<BinaryOp>& ops);
+    bool hasPendingBinaryOps() const {
+        return !m_pendingBinaryOps.empty();
+    }
+
+    // Replaces the initial active node list (node index + sign bit 15)
+    void setActiveNodes(const std::vector<uint16_t>& activeNodes);
 
     //getter functions for maaaaaaaaaaaaaaaaarrrrrrrk
     //input buffer data
@@ -178,9 +187,15 @@ private:
     VkPipelineStageFlags2 dstStage,
     VkAccessFlags2 dstAccess);
 
-    bool m_hasPendingPrim = false;
-    uint32_t m_pendingPrimIdx = 0;
-    Primitive m_pendingPrim{};
+    // Boolean ops waiting to change
+    std::vector<BinaryOp> m_pendingBinaryOps;
+
+    // Primitives waiting to change
+    std::vector<std::tuple<uint32_t, Primitive>> m_pendingPrim{};
+
+    // Active node list waiting to replace m_activeNodesInit
+    std::vector<uint16_t> m_pendingActiveNodes;
+
     
     //pruning port validation
 #ifndef NDEBUG
