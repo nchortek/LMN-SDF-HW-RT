@@ -135,6 +135,91 @@ static int appendAnimatedSphere(std::vector<CSGNode>& nodes, int rootIdx) {
 static int findAnimatedSphere(const std::vector<GPUNode>& gpuNodes) {
     return gpuNodes[gpuNodes.size() - 2].idx_in_type;
 }
+
+//Scales one primitive by s about o: sizes times s, and world->primitive [R | t] becomes [R | s*(R*o + t) - R*o],
+//so its SDF becomes s * d(o + (p - o) / s), the same shape s times larger around o
+static void scalePrimitive(Primitive& prim, float s, const glm::vec3& o) {
+    glm::vec4* rows[3] = { &prim.m_row0, &prim.m_row1, &prim.m_row2 };
+    for (glm::vec4* row : rows) {
+        const float ro = glm::dot(glm::vec3(*row), o);
+        row->w = s * (ro + row->w) - ro;
+    }
+    switch (prim.type) {
+        case PRIMITIVE_SPHERE:
+            prim.sphere.radius.x *= s;
+            break;
+        case PRIMITIVE_BOX:
+            //sizes.w is the corner rounding, packed relative to the box size, so it stays as is
+            prim.box.sizes.x *= s;
+            prim.box.sizes.y *= s;
+            prim.box.sizes.z *= s;
+            break;
+        case PRIMITIVE_CYLINDER:
+            prim.cylinder.height *= s;
+            prim.cylinder.radius *= s;
+            break;
+        case PRIMITIVE_CONE:
+            prim.cone.radius *= s;
+            prim.cone.height *= s;
+            break;
+    }
+    prim.extrude_rounding *= s;
+}
+
+//Whale's x extent at its authored size, relative to o, from each primitive's local bounding box
+static glm::vec2 whaleExtentX(const std::vector<CSGNode>& nodes, const glm::vec3& o) {
+    glm::vec2 ext(0.0f);
+    for (const CSGNode& node : nodes) {
+        if (node.type != NODETYPE_PRIMITIVE || node.primitive.pad0 < 0.5f) {
+            continue;
+        }
+        const Primitive& prim = node.primitive;
+        glm::vec3 h(0.0f); //half extents in primitive space
+        switch (prim.type) {
+            case PRIMITIVE_SPHERE: h = glm::vec3(prim.sphere.radius.x); break;
+            case PRIMITIVE_BOX: h = 0.5f * glm::vec3(prim.box.sizes); break;
+            case PRIMITIVE_CYLINDER: h = glm::vec3(prim.cylinder.radius, 0.5f * prim.cylinder.height, prim.cylinder.radius); break;
+            case PRIMITIVE_CONE: h = glm::vec3(prim.cone.radius, 0.5f * prim.cone.height, prim.cone.radius); break;
+        }
+        //world->primitive is [R | t], so the box center is -R^T t and its world x half extent is sum_j |R[j].x| * h[j]
+        const glm::vec4 rows[3] = { prim.m_row0, prim.m_row1, prim.m_row2 };
+        float centerX = 0.0f, halfX = 0.0f;
+        for (int j = 0; j < 3; j++) {
+            centerX -= rows[j].x * rows[j].w;
+            halfX += std::abs(rows[j].x) * h[j];
+        }
+        ext.x = std::min(ext.x, centerX - halfX - o.x);
+        ext.y = std::max(ext.y, centerX + halfX - o.x);
+    }
+    return ext;
+}
+
+//Moves one primitive by offset: world->primitive [R | t] becomes [R | t - R*offset]
+static void translatePrimitive(Primitive& prim, const glm::vec3& offset) {
+    prim.m_row0.w -= glm::dot(glm::vec3(prim.m_row0), offset);
+    prim.m_row1.w -= glm::dot(glm::vec3(prim.m_row1), offset);
+    prim.m_row2.w -= glm::dot(glm::vec3(prim.m_row2), offset);
+}
+
+//Scales every whale primitive (animGroup > 0) by s about o, plus the blend radius of every operator whose whole
+//subtree is whale, so its smooth joins keep their shape, then moves it by offset. Returns whether the subtree at idx is all whale
+static bool scaleWhale(std::vector<CSGNode>& nodes, int idx, float s, const glm::vec3& o, const glm::vec3& offset) {
+    if (nodes[idx].type == NODETYPE_PRIMITIVE) {
+        if (nodes[idx].primitive.pad0 < 0.5f) {
+            return false;
+        }
+        scalePrimitive(nodes[idx].primitive, s, o);
+        translatePrimitive(nodes[idx].primitive, offset);
+        return true;
+    }
+    const bool left = scaleWhale(nodes, nodes[idx].left, s, o, offset);
+    const bool right = scaleWhale(nodes, nodes[idx].right, s, o, offset);
+    if (left && right) {
+        const BinaryOp op = nodes[idx].binary_op;
+        nodes[idx].binary_op = BinaryOp(op.getK() * s, op.getSign(), op.getOp());
+    }
+    return left && right;
+}
 #endif
 
 void Scene::loadFromJSON(const std::string& jsonName)
@@ -199,6 +284,39 @@ void Scene::loadFromJSON(const std::string& jsonName)
 
             int cpuRootIdx = load_csg_scene(sdfCsgPath, localCSGNodes, paddedAABBmin, paddedAABBmax);
 
+            swim = sdfData.contains("SWIM") && sdfData["SWIM"].get<bool>();
+            if (sdfData.contains("SWIM_SCALE")) {
+                swimScale = sdfData["SWIM_SCALE"].get<float>();
+            }
+            if (sdfData.contains("SWIM_ORIGIN")) {
+                const auto& o = sdfData["SWIM_ORIGIN"];
+                swimOrigin = glm::vec3(o[0].get<float>(), o[1].get<float>(), o[2].get<float>());
+            }
+            if (sdfData.contains("FLY_TO")) {
+                const auto& f = sdfData["FLY_TO"];
+                fly = true;
+                flyTo = glm::vec3(f[0].get<float>(), f[1].get<float>(), f[2].get<float>());
+            }
+            if (sdfData.contains("FLY_PERIOD")) {
+                flyPeriod = sdfData["FLY_PERIOD"].get<float>();
+            }
+
+#ifdef SDF_ANIMATION
+            //resize the whale before the tree is flattened, so the GPU lists already hold the scaled whale
+            if (swim && kWhaleScale != 1.0f) {
+                glm::vec3 offset(0.0f);
+                if (fly) {
+                    //SWIM_ORIGIN and FLY_TO are for the authored size, and the whale flies along +x. Move both ends so the
+                    //tail still starts and the nose still ends where they do at the authored size, whatever kWhaleScale is
+                    const glm::vec2 ext = whaleExtentX(localCSGNodes, swimOrigin);
+                    offset.x = (1.0f - kWhaleScale) * ext.x;
+                    flyTo.x += (1.0f - kWhaleScale) * ext.y;
+                }
+                scaleWhale(localCSGNodes, cpuRootIdx, kWhaleScale, swimOrigin, offset);
+                swimOrigin += offset;
+            }
+#endif
+
             // Extra nodes appended after the throwable
             int nodesAfterThrowables = 0;
 
@@ -232,23 +350,6 @@ void Scene::loadFromJSON(const std::string& jsonName)
 #endif
 
             nodeCount = (int)localCSGNodes.size();
-
-            swim = sdfData.contains("SWIM") && sdfData["SWIM"].get<bool>();
-            if (sdfData.contains("SWIM_SCALE")) {
-                swimScale = sdfData["SWIM_SCALE"].get<float>();
-            }
-            if (sdfData.contains("SWIM_ORIGIN")) {
-                const auto& o = sdfData["SWIM_ORIGIN"];
-                swimOrigin = glm::vec3(o[0].get<float>(), o[1].get<float>(), o[2].get<float>());
-            }
-            if (sdfData.contains("FLY_TO")) {
-                const auto& f = sdfData["FLY_TO"];
-                fly = true;
-                flyTo = glm::vec3(f[0].get<float>(), f[1].get<float>(), f[2].get<float>());
-            }
-            if (sdfData.contains("FLY_PERIOD")) {
-                flyPeriod = sdfData["FLY_PERIOD"].get<float>();
-            }
 
             hasCsg = true;
 
