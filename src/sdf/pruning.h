@@ -81,9 +81,11 @@ public:
     bool runPruning();
     void recordPruning(VkCommandBuffer cmd);
 
+    //overwrites primitives with first, first + prims.size at the top of the next recordPruning
+    void setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims);
     void queueAnimatedPrimitive(uint32_t idx, const Primitive& prim);
     bool hasPendingPrimitive() const {
-        return !m_pendingPrim.empty();
+        return !m_pendingPrim.empty() || m_hasPendingRange;
     }
 
     void setBinaryOps(const std::vector<BinaryOp>& ops);
@@ -187,6 +189,9 @@ private:
     VkPipelineStageFlags2 dstStage,
     VkAccessFlags2 dstAccess);
 
+    bool m_hasPendingRange = false;
+    uint32_t m_pendingRangeFirst = 0;
+    std::vector<Primitive> m_pendingRange;
     // Boolean ops waiting to change
     std::vector<BinaryOp> m_pendingBinaryOps;
 
@@ -196,7 +201,6 @@ private:
     // Active node list waiting to replace m_activeNodesInit
     std::vector<uint16_t> m_pendingActiveNodes;
 
-    
     //pruning port validation
 #ifndef NDEBUG
     bool readbackBuffer(const vkutil::Buffer& src, VkDeviceSize size, void* dst);

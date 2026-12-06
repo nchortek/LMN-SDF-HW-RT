@@ -137,6 +137,9 @@ void load_json(const char *path, std::vector<CSGNode> &nodes, glm::vec3& aabb_mi
             node.primitive.extrude_rounding.x = j["round_x"].GetFloat();
             node.primitive.extrude_rounding.y = j["round_y"].GetFloat();
 
+            //per-primitive animation group for the swim animation
+            node.primitive.pad0 = j.HasMember("animGroup") ? (float)j["animGroup"].GetInt() : 0.0f;
+
             {
                 auto c = j["color"].GetArray();
                 node.primitive.color = 0;

@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "vk/context.h"
 #include "vk/pipeline.h"
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <utility>
@@ -80,6 +81,18 @@ bool SdfPruning::runPruning(){
 } 
 
 void SdfPruning::recordPruning(VkCommandBuffer cmd) {
+    //Range upload first, so a single-primitive update in the same frame still wins.
+    //vkCmdUpdateBuffer copies the bytes into the command buffer now and allows at most 65536 bytes per call, so the range goes up in chunks of whole primitives. The transfer -> compute barrier covers it, like the single update.
+    if (m_hasPendingRange) {
+        const size_t maxPerChunk = 65536 / sizeof(Primitive);
+        for (size_t start = 0; start < m_pendingRange.size(); start += maxPerChunk) {
+            const size_t count = std::min(maxPerChunk, m_pendingRange.size() - start);
+            vkCmdUpdateBuffer(cmd, m_prims.bufferHandle, (m_pendingRangeFirst + start) * sizeof(Primitive),
+                              count * sizeof(Primitive), m_pendingRange.data() + start);
+        }
+        m_hasPendingRange = false;
+    }
+
     // Update changed primitives in buffer
     if (hasPendingPrimitive()) {
         for (const auto& [idx, prim] : m_pendingPrim) {
@@ -142,6 +155,12 @@ void SdfPruning::recordPruning(VkCommandBuffer cmd) {
 }
 
 void SdfPruning::queueAnimatedPrimitive(uint32_t idx, const Primitive& prim) {
+    for (auto& [queuedIdx, queuedPrim] : m_pendingPrim) {
+        if (queuedIdx == idx) {
+            queuedPrim = prim;
+            return;
+        }
+    }
     m_pendingPrim.push_back(std::make_tuple(idx, prim));
 }
 
@@ -155,6 +174,15 @@ void SdfPruning::setActiveNodes(const std::vector<uint16_t>& activeNodes) {
 
 void SdfPruning::setBinaryOps(const std::vector<BinaryOp>& ops) {
     m_pendingBinaryOps = ops;
+}
+
+void SdfPruning::setPrimitiveRange(uint32_t first, const std::vector<Primitive>& prims) {
+    if (prims.empty()) {
+        return;
+    }
+    m_pendingRangeFirst = first;
+    m_pendingRange = prims;
+    m_hasPendingRange = true; //recorded at the top of the next recordPruning
 }
 
 void SdfPruning::setStaticPushConstants(){

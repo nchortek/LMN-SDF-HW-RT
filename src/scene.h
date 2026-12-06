@@ -1,6 +1,6 @@
 #pragma once
 
-//#define SDF_ANIMATION
+#define SDF_ANIMATION
 #define SDF_THROWABLES
 
 #include "sceneStructs.h"
@@ -33,6 +33,12 @@ public:
     int gpuRootIdx = -1;
     int nodeCount = -1;
     int animPrimIdx = -1; //primitive index of the animated sphere, -1 if none
+    bool swim = false; //animate every primitive by its animGroup
+    float swimScale = 1.0f; //whale size relative to its authored size
+    glm::vec3 swimOrigin = glm::vec3(0.0f); //world position of the whale at rest
+    bool fly = false; //fly from SWIM_ORIGIN to FLY_TO, then wrap
+    glm::vec3 flyTo = glm::vec3(0.0f);
+    float flyPeriod = 20.0f;  // seconds per pass
 
     std::vector<GPUNode> gpuNodeList;
     std::vector<Primitive> primitiveList;
