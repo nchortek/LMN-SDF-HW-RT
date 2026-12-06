@@ -16,16 +16,16 @@
         "SWIM": true,
         "SWIM_SCALE": 0.9,
         "SWIM_ORIGIN": [
-            -2.1,
+            -0.53,
             0.8,
             0.0
         ],
         "FLY_TO": [
-            2.3,
+            0.76,
             0.8,
             0.0
         ],
-        "FLY_PERIOD": 24.0
+        "FLY_PERIOD": 10.0
     },
     "Camera": {
         "RES": [
@@ -37,9 +37,9 @@
         "DEPTH": 8,
         "FILE": "sdf_monument_whale",
         "EYE": [
-            2.2,
-            2.0,
-            6.2
+            0.0,
+            1.0,
+            3.0
         ],
         "LOOKAT": [
             0.0,

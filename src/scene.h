@@ -10,6 +10,10 @@
 #ifdef SDF_THROWABLES
 constexpr int kNumThrowShapes = 24;
 #endif
+#ifdef SDF_ANIMATION
+//whale size relative to its authored size in the scene's CSG file, scaled about SWIM_ORIGIN at load
+constexpr float kWhaleScale = 0.6f;
+#endif
 class Scene
 { 
 public:

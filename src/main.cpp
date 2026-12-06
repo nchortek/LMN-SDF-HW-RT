@@ -47,6 +47,8 @@ static bool enableDOF = false;
 static bool animPlaying = true;
 static float animSpeed = 1.0f;
 static double animTime = 0.0; //accumulated, so pausing doesn't make the sphere jump
+static bool whaleActive = false; //whale scene: hidden until W is pressed
+static double whaleTime = 0.0; //time since the whale last appeared
 #endif
 
 // Mutually excluse render modes, read by raygen to determine shading logic
@@ -559,10 +561,9 @@ void RenderImGui()
         }
 
 #ifdef SDF_ANIMATION
-        if (sdfPruning && (scene->animPrimIdx >= 0 || scene->swim)) {
+        if (sdfPruning && scene->swim) {
             ImGui::SeparatorText("Animation");
-            ImGui::Checkbox("Play", &animPlaying);
-            ImGui::SliderFloat("Speed", &animSpeed, 0.0f, 4.0f);
+            ImGui::Text("Whale (press W): %s", whaleActive ? "flying" : "hidden");
         }
 #endif
 
@@ -592,7 +593,8 @@ static glm::mat4 aboutPivot(float deg, glm::vec3 axis, glm::vec3 pivot, glm::vec
     return glm::translate(pivot + offset) * glm::rotate(glm::radians(deg), axis) * glm::translate(-pivot);
 }
 
-static void updateSwim(float t) {
+//active = false parks the whale far above the domain, where pruning drops it
+static void updateSwim(float t, bool active) {
     if (swimRestPrims.empty()) {
         const std::vector<Primitive>& all = scene->primitiveList;
         int first = -1, last = -1;
@@ -609,7 +611,7 @@ static void updateSwim(float t) {
         swimRestPrims.assign(all.begin() + first, all.begin() + last + 1);
     }
 
-    const float s = scene->swimScale;
+    const float s = scene->swimScale * kWhaleScale;
     const glm::vec3 o = scene->swimOrigin;
     const float w = 2.0f * 3.14159265f / 4.0f; // one slow swim stroke every 4 seconds
 
@@ -631,6 +633,13 @@ static void updateSwim(float t) {
         aboutPivot(-flap, glm::vec3(1, 0, 0), o + s * glm::vec3(0.20f, -0.34f, -0.46f)), //right flipper
     };
 
+    glm::mat4 hidden(1.0f);
+    if (!active) {
+        const glm::vec3 lo = sdfPruning->getAabbMin();
+        const glm::vec3 hi = sdfPruning->getAabbMax();
+        hidden = glm::translate(glm::vec3(0.0f, 4.0f * (hi.y - lo.y), 0.0f));
+    }
+
     std::vector<Primitive> posed = swimRestPrims;
     for (Primitive& prim : posed) {
         const int group = glm::clamp((int)(prim.pad0 + 0.5f), 0, 4);
@@ -639,7 +648,8 @@ static void updateSwim(float t) {
         }
         // m_row0 to 2 are the rows of the world to primitive matrix
         const glm::mat4 restW = glm::transpose(glm::mat4(prim.m_row0, prim.m_row1, prim.m_row2, glm::vec4(0, 0, 0, 1)));
-        const glm::mat4 rows = glm::transpose(restW * glm::inverse(path * body * local[group]));
+        const glm::mat4 motion = active ? path * body * local[group] : hidden;
+        const glm::mat4 rows = glm::transpose(restW * glm::inverse(motion));
         prim.m_row0 = rows[0];
         prim.m_row1 = rows[1];
         prim.m_row2 = rows[2];
@@ -750,17 +760,26 @@ void updateCsg() {
     sdfPruning->setBinaryOps(ops);
 
 #ifdef SDF_ANIMATION
-    if (!sdfPruning || (scene->animPrimIdx < 0 && !scene->swim) || !animPlaying) {
+    if (scene->swim) {
+        //the whale stays hidden until W is pressed; each time it appears it starts the pass from SWIM_ORIGIN
+        static bool wasActive = false;
+        const bool moving = whaleActive && animPlaying;
+        if (moving) {
+            whaleTime += dt * animSpeed;
+        }
+        updateSwim((float)whaleTime, whaleActive);
+        if (moving || whaleActive != wasActive) {
+            renderer->resetRenderedFrameCount(); //raygen still accumulates
+        }
+        wasActive = whaleActive;
+        return;
+    }
+
+    if (scene->animPrimIdx < 0 || !animPlaying) {
         return;
     }
     animTime += dt * animSpeed;
     const float t = (float)animTime;
-
-    if (scene->swim) {
-        updateSwim(t);
-        renderer->resetRenderedFrameCount(); //raygen still accumulates
-        return;
-    }
 
     //point in [-1,1] 3D
     glm::vec3 p = glm::vec3(cosf(t), cosf(t * 0.3f), sinf(t)) * sinf(t * 0.56f + 123.4f);
@@ -968,6 +987,12 @@ void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
                 throwRequested = true;
                 break;
 #endif
+#ifdef SDF_ANIMATION
+            case GLFW_KEY_W:
+                whaleActive = !whaleActive;
+                whaleTime = 0.0;
+                break;
+#endif
             case GLFW_KEY_SPACE:
                 camchanged = true;
                 renderState = &scene->state;
@@ -995,7 +1020,7 @@ void scrollCallback(GLFWwindow* window, double xoffset, double yoffset){
         return; //prevent scrolling over imGui panel
     }
 
-    zoom *= std::pow(0.9f, (float)yoffset); //zoom is the distance from the camera from lookAt, not the amount we're zooming
+    zoom *= std::pow(0.97f, (float)yoffset); //zoom is the distance from the camera from lookAt, not the amount we're zooming
     camchanged = true;
 }
 
