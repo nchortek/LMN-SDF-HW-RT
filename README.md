@@ -27,9 +27,9 @@ Sphere Tracing, Complex SDF Scene (Inigo Quilez), CSG
 
 Recent research papers have targeted these problems separately:
 
-**Lipschitz Pruning** --> Divides 3D space into a voxel grid, with each voxel storing a "pruned" subset of the CSG. This improves sphere tracers by accelerating sampling times, because a ray only needs to traverse the pruned subset stored in a given voxel rather than traversing the full CSG in order to obtain a sample.
+**Barbier et al. 2025:** Introduces Lipschitz Pruning, a technique that divides 3D space into a voxel grid, with each voxel storing a "pruned" subset of the CSG. This improves sphere tracers by accelerating sampling times, because a ray only needs to traverse the pruned subset stored in a given voxel rather than traversing the full CSG in order to obtain a sample.
 
-**Söderlund et al. 2022, 2023** --> Divides 3D space into a voxel grid, with each voxel storing SDF samples at each of its corners. Within a given voxel these corner samples can be used to solve for ray-surface intersections. The voxel grid is further divided into a sparse brick set (SBS), where each brick is an 8x8x8 grid of voxels. The bounding boxes of these bricks can then be computed, allowing bricks to act as primitives for HW RT acceleration structures. This is fast to trace and straightforward to combine with triangle meshes in a single scene, but editing the SDFs in the scene is difficult (unlike with CSGs).
+**Söderlund et al. 2022, 2023:** Introduces methods for making SDFs compatible with HW RT by diving 3D space into a voxel grid, with each voxel storing SDF samples at each of its corners. Within a given voxel these corner samples can be used to solve for ray-surface intersections. The voxel grid is further divided into a sparse brick set (SBS), where each brick is an 8x8x8 grid of voxels. The bounding boxes of these bricks can then be computed, allowing bricks to act as primitives for HW RT acceleration structures. This is fast to trace and straightforward to combine with triangle meshes in a single scene, but editing the SDFs in the scene is difficult (unlike with CSGs).
 
 Our project combines these papers into a single system:
 
@@ -45,7 +45,7 @@ The payoff is a renderer that can render dynamically changing SDFs using HW RT, 
 
 **Relevant data structures:** Constructive Solid Geometry (CSG)
 
-**Problem:** In normal sphere tracing, EACH ray samples ALL parts of the SDF.
+**Problem:** In normal sphere tracing, each ray samples all parts of the SDF.
 
 **Solution:** Create a pruned tree where each ray only samples a local neighborhood of the SDF.
 
@@ -64,7 +64,7 @@ Input Smooth CSG Tree vs. Pruned Tree (figure from Barbier et al. 2025)
 
 **Problem:** SDFs aren't compatible with hardware RT cores.
 
-**Solution:** Bake the SDF into voxels, group voxels into bricks, pass the bricks' bounding boxes to a BLAS. Similar to marching cubes, but NOT using meshes.
+**Solution:** Bake the SDF into voxels, group voxels into bricks, pass the bricks' bounding boxes to a BLAS. This is similar to marching cubes, but with no meshes involved.
 
 A Voxel's 8 Corner Samples and the Surface They Define (figure from Hansson Söderlund et al. 2022)
 
