@@ -19,6 +19,9 @@ class Scene
 public:
     Scene(std::string filename);
 
+    // Recomputes the camera values that depend on resolution, keeping the vertical FOV
+    void setResolution(int width, int height);
+
     std::vector<MeshData> meshes;
     std::vector<MeshInstance> meshInstances;
 

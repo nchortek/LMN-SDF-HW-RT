@@ -111,6 +111,12 @@ RenderState* renderState;
 int width;
 int height;
 
+// Set to true to run full screen on the primary monitor at a fixed resolution,
+// whatever the scene's RES is
+static constexpr bool kFullscreen = true;
+static constexpr int kFullscreenWidth = 1920;
+static constexpr int kFullscreenHeight = 1080;
+
 std::unique_ptr<VulkanContext> context;
 std::unique_ptr<Swapchain> swapchain;
 std::unique_ptr<GpuScene> gpuScene;
@@ -165,7 +171,9 @@ bool initGLFW()
         return false;
     }
 
-    window = glfwCreateWindow(width, height, "CIS 565 Path Tracer", NULL, NULL);
+    // Passing a monitor makes the window full screen and switches that monitor's video mode to width x height
+    GLFWmonitor* monitor = kFullscreen ? glfwGetPrimaryMonitor() : NULL;
+    window = glfwCreateWindow(width, height, "CIS 565 Path Tracer", monitor, NULL);
     if (!window)
     {
         glfwTerminate();
@@ -880,6 +888,10 @@ int main(int argc, char** argv)
     // Set up camera stuff from loaded path tracer settings
     renderState = &scene->state;
     Camera& cam = renderState->camera;
+    if (kFullscreen)
+    {
+        scene->setResolution(kFullscreenWidth, kFullscreenHeight);
+    }
     width = cam.resolution.x;
     height = cam.resolution.y;
 
