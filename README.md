@@ -1,4 +1,3 @@
-<img width="900" height="600" alt="SDFMonumentWhale" src="https://github.com/user-attachments/assets/0ea5a1d4-e101-4682-bdc8-b3bc766c0e61" />
 CSG to Hardware RT: Real-Time SDF Ray Tracing
 ================
 
@@ -13,7 +12,7 @@ CSG to Hardware RT: Real-Time SDF Ray Tracing
 * Tested on: Windows 11, AMD Ryzen AI 9 HX 370, NVIDIA GeForce RTX 5090 Laptop GPU
 
 <img src="img/sdf_demo_25mb.gif">
-<img width="900" height="600" alt="SDfMonumentWhale" src="img/SDFMonumentWhale.gif" />
+<img width="1000" height="600" alt="SDfMonumentWhale" src="img/SDFMonumentWhale.gif" />
 <img src="img/cover_path_traced.png">
 
 ## Overview
