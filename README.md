@@ -11,6 +11,7 @@ CSG to Hardware RT: Real-Time SDF Ray Tracing
   * [LinkedIn](https://www.linkedin.com/in/mark-melkumyan/), [personal website](https://www.marklikes.art/)
 * Tested on: Windows 11, AMD Ryzen AI 9 HX 370, NVIDIA GeForce RTX 5090 Laptop GPU
 
+<img src="img/sdf_demo_25mb.gif">
 <img src="img/cover_path_traced.png">
 
 ## Overview
