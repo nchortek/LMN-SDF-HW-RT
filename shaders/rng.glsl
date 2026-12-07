@@ -11,7 +11,8 @@ uvec2 gSeed;
 void initSeed(uvec3 launchId, uvec3 launchSize, uint renderedFrameCount)
 {
     uint pixelIndex = launchId.y * launchSize.x + launchId.x;
-    gSeed = uvec2(utilhash(pixelIndex), utilhash(renderedFrameCount));
+    //gSeed = uvec2(utilhash(pixelIndex), utilhash(renderedFrameCount));
+    gSeed = uvec2(utilhash(pixelIndex));
 }
 
 // Handy-dandy hash function that provides seeds for random number generation.
